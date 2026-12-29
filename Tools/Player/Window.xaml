@@ -1,0 +1,139 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Skyrim Together  ·  Gardner Edition" Width="728" Height="754" MinWidth="548" MinHeight="440"
+        WindowStartupLocation="CenterScreen" Background="#101920" Foreground="#F4F5F2"
+        FontFamily="Segoe UI" FontSize="15" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <SolidColorBrush x:Key="Muted" Color="#B7C7D1"/>
+    <SolidColorBrush x:Key="Gold" Color="#F2CF8C"/>
+    <Style TargetType="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style x:Key="Title" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Georgia"/>
+      <Setter Property="FontSize" Value="34"/>
+      <Setter Property="Margin" Value="0,0,0,8"/>
+    </Style>
+    <Style x:Key="Caption" TargetType="TextBlock">
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Margin" Value="0,18,0,7"/>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Padding" Value="10,7"/>
+      <Setter Property="Height" Value="40"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Background" Value="#0B131A"/>
+      <Setter Property="BorderBrush" Value="#485D6C"/>
+      <Setter Property="CaretBrush" Value="White"/>
+      <Setter Property="SelectionBrush" Value="#4586AD"/>
+      <Setter Property="Foreground" Value="#F5F8FA"/>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="#293F4F"/>
+      <Setter Property="Foreground" Value="#F6F9FA"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Padding" Value="18,9"/>
+      <Setter Property="MinHeight" Value="40"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Frame" CornerRadius="5" BorderThickness="2" BorderBrush="Transparent"
+                    Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="#C4E5F6"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="White"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Frame" Property="Opacity" Value=".75"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value=".5"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#EFCB88"/>
+      <Setter Property="Foreground" Value="#172029"/>
+    </Style>
+  </Window.Resources>
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Background="#172630" Padding="30,17">
+      <Grid>
+        <Path HorizontalAlignment="Left" Stroke="{StaticResource Gold}" StrokeThickness="1.9"
+              StrokeLineJoin="Round" Data="M 1,32 L 17,6 L 33,32 L 1,32 M 12,14 L 17,18 L 22,14 M 9,32 L 17,22 L 25,32"/>
+        <StackPanel Margin="49,0,98,0">
+          <TextBlock Text="SKYRIM TOGETHER" FontSize="12" Foreground="{StaticResource Muted}" FontWeight="SemiBold"/>
+          <TextBlock Text="Gardner Edition" FontSize="19" FontWeight="SemiBold"/>
+        </StackPanel>
+        <TextBlock Text="CD v2.6.2" Foreground="{StaticResource Gold}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+      </Grid>
+    </Border>
+    <Border DockPanel.Dock="Bottom" Padding="30,14,30,17" Background="#172630">
+      <StackPanel>
+        <TextBlock x:Name="Status" Foreground="#D1E1E9" AutomationProperties.LiveSetting="Polite"/>
+        <ProgressBar x:Name="Progress" Height="6" Margin="0,12,0,0" Visibility="Collapsed" Maximum="100"
+                     BorderThickness="0" Background="#344D5B" Foreground="#F2CF8C"/>
+      </StackPanel>
+    </Border>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <Grid Margin="30,23,30,24">
+        <StackPanel x:Name="SetupPage">
+          <TextBlock Text="Set up Gardner" Style="{StaticResource Title}"/>
+          <TextBlock Text="Gardner makes a separate copy of Skyrim for co-op. Your usual game, mods and saves stay where they are." Foreground="{StaticResource Muted}"/>
+          <TextBlock Text="1.  Skyrim Special Edition on Steam" Style="{StaticResource Caption}"/>
+          <DockPanel>
+            <Button x:Name="PickGame" DockPanel.Dock="Right" Content="_Browse" Margin="9,0,0,0" AutomationProperties.Name="Browse for Skyrim SE"/>
+            <TextBox x:Name="Game" AutomationProperties.Name="SkyrimSE.exe path"/>
+          </DockPanel>
+          <TextBlock Text="2.  Address Library" Style="{StaticResource Caption}"/>
+          <DockPanel>
+            <Button x:Name="PickLibrary" DockPanel.Dock="Right" Content="B_rowse" Margin="9,0,0,0" AutomationProperties.Name="Browse for Address Library"/>
+            <TextBox x:Name="Library" AutomationProperties.Name="Address Library file"/>
+          </DockPanel>
+          <TextBlock Margin="0,5,0,0" FontSize="14" Foreground="{StaticResource Muted}">
+            <Hyperlink x:Name="GetLibrary" Foreground="#93D9F7">Get Address Library on Nexus</Hyperlink><Run x:Name="LibraryHint" Text=" and select the matching .bin file."/>
+          </TextBlock>
+          <TextBlock Text="3.  Install location" Style="{StaticResource Caption}"/>
+          <DockPanel>
+            <Button x:Name="PickFolder" DockPanel.Dock="Right" Content="Bro_wse" Margin="9,0,0,0" AutomationProperties.Name="Choose install folder"/>
+            <TextBox x:Name="Location" AutomationProperties.Name="Installation folder"/>
+          </DockPanel>
+          <TextBlock x:Name="Space" Foreground="{StaticResource Muted}" FontSize="14" Margin="0,6,0,0"
+                     Text="Choose a local drive with enough space for another copy of Skyrim."/>
+          <Button x:Name="Install" Style="{StaticResource Primary}" Content="_Install Gardner" Margin="0,23,0,0" MinHeight="47"/>
+        </StackPanel>
+        <StackPanel x:Name="PlayPage" Visibility="Collapsed">
+          <TextBlock Text="Choose how to play" Style="{StaticResource Title}"/>
+          <TextBlock Text="Open Steam in Offline Mode first. For co-op, use the same Gardner download as your friends." Foreground="{StaticResource Muted}"/>
+          <UniformGrid Columns="3" Margin="0,22,0,17">
+            <Button x:Name="Solo" Content="_Play solo" Margin="0,0,6,0" MinHeight="51"/>
+            <Button x:Name="Host" Content="_Host" Margin="3,0,3,0"/>
+            <Button x:Name="Join" Content="_Join" Margin="6,0,0,0"/>
+          </UniformGrid>
+          <Border Padding="20" Background="#1A2A35" CornerRadius="7">
+            <StackPanel>
+              <TextBlock x:Name="RoleTitle" FontWeight="SemiBold" FontSize="19"/>
+              <TextBlock x:Name="RoleHint" Foreground="{StaticResource Muted}" Margin="0,6,0,12"/>
+              <StackPanel x:Name="HostFields" Visibility="Collapsed">
+                <TextBlock Text="Your local IPv4 address" Margin="0,0,0,6"/>
+                <TextBox x:Name="Address" AutomationProperties.Name="LAN address" MaxLength="15" Margin="0,0,0,12"/>
+              </StackPanel>
+              <StackPanel x:Name="JoinFields" Visibility="Collapsed">
+                <TextBlock Text="Private invite from your host" Margin="0,0,0,6"/>
+                <PasswordBox x:Name="Invitation" Padding="9,7" MaxLength="100" Height="40" VerticalContentAlignment="Center"
+                             Margin="0,0,0,12" Background="#0B131A" Foreground="White" BorderBrush="#485D6C"/>
+              </StackPanel>
+              <Button x:Name="Launch" Style="{StaticResource Primary}" Content="Start Skyrim" Margin="0,4,0,0" MinHeight="45"/>
+              <Button x:Name="CopyInvite" Content="_Copy private invite" Margin="0,8,0,0" Visibility="Collapsed"/>
+            </StackPanel>
+          </Border>
+          <TextBlock Text="Your first game" Style="{StaticResource Caption}"/>
+          <TextBlock Text="Finish Helgen with a new character. For co-op, press F2 or Right Ctrl outside the cave, choose Connect and form a party." Foreground="{StaticResource Muted}"/>
+          <TextBlock Margin="0,16,0,0"><Hyperlink x:Name="ShowSaves" Foreground="#93D9F7">Open co-op saves</Hyperlink></TextBlock>
+        </StackPanel>
+      </Grid>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

@@ -1,29 +1,54 @@
 # Skyrim Together CD v2.6.2 · Gardner Edition
 
-Gardner Edition is an **unofficial, modified fork** of [Skyrim Together Reborn / TiltedEvolution v1.8.4](https://github.com/tiltedphoques/TiltedEvolution/tree/54b3a858e228dc8807ed65bc3f9ac3c3f81b610d) by Tilted Phoques and contributors. It focuses on private co-op for up to three people. Each character keeps a separate journal and saves. The fork also changes how clients share quest actions, loot, combat targets and movement.
+Play Skyrim Special Edition with one or two friends. Each player keeps their own character, quest journal and saves. Gardner changes how the game handles shared quests, loot and combat.
 
-This repository contains the **developer source** for the Windows x64 client, overlay and dedicated server. You can compile and run the unit tests without Skyrim. Playing requires your own compatible game, a matching Address Library and an isolated profile. The private desktop installer, saves, session keys and game are excluded.
+## Install and play
 
-## Start here
+**Players need `Gardner-CD-v2.6.2-Windows.zip`.** Look for that file under **Releases**. If it’s missing, a player download hasn’t been published here yet. GitHub’s green **Code → Download ZIP** button only downloads developer files.
 
-1. **[Build from a Git clone](GETTINGSTARTED.md)** with Visual Studio 2022, xmake, Node.js and pnpm. Use the 1.6.1170 target for the local setup.
-2. **[Set up an isolated game and server](PLAYING.md)** after the build and tests pass. The launcher checks its profile and build ID before it starts.
-3. Build all clients and the server from **the same Git commit**. The server checks the full commit ID. Original v2.6.2 private binaries, other revisions and stock Reborn builds are incompatible with this source snapshot.
+You’ll need Windows 10 or 11, your own Steam copy of Skyrim Special Edition **1.6.1170 or 1.7.104**, and [Address Library](https://www.nexusmods.com/skyrimspecialedition/mods/32444). Gardner keeps your co-op game and saves separate, so you’ll need space for another copy of Skyrim.
 
-The four Tilted libraries are included as ordinary directories. TiltedConnect, TiltedHooks and TiltedUI contain Gardner changes. **Keep these copies** when building. No submodule commands are required.
+1. **Extract the whole ZIP** and open **Gardner.exe**. Keep the extracted folder for next time.
+2. **Check the game and Address Library** the launcher found. If either is missing, click **Browse**. For Address Library, extract its download and choose the file named on screen.
+3. **Click Install Gardner.** Once it finishes, open Steam in Offline Mode and choose **Play solo**. Start a new character and finish Helgen.
 
-## Where to work
+## Play with friends
+
+Everyone needs the same Gardner download and a connection to the same private network.
+
+- **Hosting?** Choose **Host → Copy invite and host**. Paste the invite into a private message to your friends.
+- **Joining?** Choose **Join**, paste the invite and start Skyrim.
+- **Everyone** loads a character outside Helgen, presses **F2** or **Right Ctrl**, chooses **Connect** and forms a party.
+
+The host runs the server automatically for up to two hours. Closing the host’s game ends the session. Use a new invite next time. Keep the invite private and use a trusted network.
+
+The original Reborn client and earlier private builds can’t join this version. For stock Reborn, use the [original setup guide](https://wiki.tiltedphoques.com/tilted-online/guides/getting-started).
+
+## Building Gardner yourself
+
+Players can skip these guides. Developers can [build the mod and server](GETTINGSTARTED.md), [package the player download](Tools/Player/README.md) or [test manually on 1.6.1170](PLAYING.md).
+
+<details>
+<summary>Developer notes and source folders</summary>
+
+Build every client and the server from the same Git commit. The server checks the full commit ID, even when two builds both display v2.6.2. The original private builds have a different ID.
+
+Keep the four [Tilted libraries](Libraries) included here. TiltedConnect, TiltedHooks and TiltedUI have Gardner changes. No submodule setup is needed.
 
 | Area | Source |
 | --- | --- |
-| Client sync and game integration | [Client](Code/client) · [Launcher](Code/immersive_launcher) · [Early loader](Code/immersive_elf) |
-| Networking and session rules | [Protocol](Code/encoding) · [Gardner rules](Code/encoding/Gardner) · [Libraries](Libraries) |
+| Game | [Client](Code/client) · [Launcher](Code/immersive_launcher) · [Early loader](Code/immersive_elf) |
+| Networking | [Messages](Code/encoding) · [Gardner rules](Code/encoding/Gardner) |
 | Hosting | [Server](Code/server) · [Server runner](Code/server_runner) |
-| Overlay | [Angular UI](Code/skyrim_ui) · [CEF helper](Code/tp_process) |
-| Mod assets and tests | [Game files](GameFiles/Skyrim) · [Tests](Code/tests) |
+| In-game menus | [Interface](Code/skyrim_ui) · [Overlay helper](Code/tp_process) |
+| Assets and tests | [Mod files](GameFiles/Skyrim) · [Tests](Code/tests) |
 
-When reporting a bug, include the commit, game version, number of players, steps and what each player saw. Remove account names, IP addresses, session keys and private paths from logs. Use [the coding guidelines](CODE_GUIDELINES.md) for contributions. This snapshot has no active GitHub Actions workflows or automatic releases.
+See the [coding guidelines](CODE_GUIDELINES.md) before contributing. For bug reports, include the commit, Skyrim version, steps and what each player saw. Remove names, IP addresses, private paths and session keys from logs.
+
+</details>
 
 ## Credits and license
 
-The original [LICENSE](LICENSE) describes GPL-3.0-or-later and a separate launcher notice for code derived from CitizenFX. Thanks to Tilted Phoques, the Skyrim Together contributors and the authors of the libraries used by this fork. See [source revisions and notices](PROVENANCE.md) for the included libraries' separate terms and the changes in this snapshot.
+Gardner Edition is an **unofficial, modified fork** of [Skyrim Together Reborn v1.8.4](https://github.com/tiltedphoques/TiltedEvolution/tree/54b3a858e228dc8807ed65bc3f9ac3c3f81b610d) by Tilted Phoques and contributors.
+
+The original [license](LICENSE) covers GPL-3.0-or-later and includes a separate notice for launcher code derived from CitizenFX. The bundled libraries have [their own notices](PROVENANCE.md).
