@@ -1,0 +1,35 @@
+<div class="container">
+  <div class="instructions">
+    <p><strong>Gardner Edition</strong> · Private session</p>
+    <p class="warning">
+      {{ 'COMPONENT.CONNECT.INFO.HELGEN' | transloco }}
+    </p>
+  </div>
+
+  <input
+    #input
+    type="text"
+    [placeholder]="'COMPONENT.CONNECT.ADDRESS' | transloco"
+    (keydown.enter)="connect()"
+    [value]="address"
+    readonly
+    aria-label="Session chosen in the launcher"
+  />
+
+  <app-action-buttons>
+    <button
+      [disabled]="connecting"
+      (click)="connect()"
+      data-style-ornament="simple"
+    >
+      {{ 'COMPONENT.CONNECT.CONNECT' | transloco }}
+    </button>
+    <button
+      [disabled]="connecting"
+      (click)="cancel()"
+      data-style-ornament="simple"
+    >
+      {{ 'COMPONENT.CONNECT.CANCEL' | transloco }}
+    </button>
+  </app-action-buttons>
+</div>

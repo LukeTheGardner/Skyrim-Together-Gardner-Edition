@@ -1,0 +1,34 @@
+#pragma once
+
+// Numbers from the game's own scripts. Tools/effect_ids.py in the lab writes this file and checks it.
+#include <algorithm>
+#include <cstdint>
+#include <iterator>
+
+namespace Gardner
+{
+// Official magic effects whose scripts act on the player or on the player's quests. In another player's game that would
+// be somebody else.
+inline bool PersonalEffect(uint32_t aEffect) noexcept
+{
+    static constexpr uint32_t effects[] = {
+        0x49454, 0x6B10C, 0x97EE1, 0x9B2B3, 0xA0D94, 0xA0D97, 0xA3F62, 0xB323F, 0xC4DDE, 0xCDA1F, 0xCF79C, 0xCF7A3,
+        0xCF7A4, 0xE76E0, 0xEA28D, 0xEA28E, 0xEA5EB, 0xFBFF5, 0x106395, 0x106B11, 0x1076ED, 0x1076EE, 0x1076EF, 0x1076F6,
+        0x1076FF, 0x109110, 0x10A2DB, 0x10D968, 0x10D96B, 0x10D96C, 0x10E949, 0x10EBCA, 0x10EBCB, 0x10009D6, 0x200488C, 0x2006924,
+        0x2007EBB, 0x2008A66, 0x2008A67, 0x2008A68, 0x2008A69, 0x2008A6A, 0x2008A6B, 0x2008E3E, 0x200CD5B, 0x200E7B2, 0x200E7D1, 0x200F3CE,
+        0x200F4E2, 0x2010A7F, 0x2010A80, 0x201571A, 0x2016690, 0x2016695, 0x2018C5A, 0x2018EF4, 0x2019321, 0x3000C34, 0x3004294, 0x300590B,
+        0x40179E0, 0x4018CD9, 0x4018ED7, 0x401961B, 0x401AABF, 0x401BFF6, 0x401CDE4, 0x401EEC3, 0x401FF22, 0x4020E9E, 0x4020E9F, 0x4024813,
+        0x4025E14, 0x40265A6, 0x402970B, 0x402970C, 0x4029F01, 0x402A759, 0x4031856, 0x403784F, 0x4039153, 0x403D026,
+    };
+    return std::binary_search(std::begin(effects), std::end(effects), aEffect);
+}
+
+// Official magic effects whose scripts change the weather
+inline bool WeatherEffect(uint32_t aEffect) noexcept
+{
+    static constexpr uint32_t effects[] = {
+        0x78B9D, 0x78B9F, 0x78BA1, 0xD5E81, 0xE3F09, 0xE3F0A, 0x200CE10, 0x2018C5A,
+    };
+    return std::binary_search(std::begin(effects), std::end(effects), aEffect);
+}
+}

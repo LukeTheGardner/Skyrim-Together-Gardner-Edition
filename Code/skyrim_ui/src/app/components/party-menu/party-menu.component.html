@@ -1,0 +1,177 @@
+<ng-container *ngIf="view$ | async as view">
+  <p class="state" [ngSwitch]="true">
+    <ng-container *ngSwitchCase="!view.inParty">
+      {{ 'COMPONENT.PARTY_MENU.STATE.ALONE' | transloco }}
+    </ng-container>
+    <ng-container *ngSwitchCase="view.leads">
+      {{ 'COMPONENT.PARTY_MENU.STATE.LEADER' | transloco }}
+    </ng-container>
+    <ng-container *ngSwitchDefault>
+      {{ 'COMPONENT.PARTY_MENU.STATE.MEMBER' | transloco: { name: view.leader } }}
+    </ng-container>
+  </p>
+
+  <ng-container *ngIf="view.invitations.length">
+    <div class="separator">
+      {{ 'COMPONENT.PARTY_MENU.INVITES' | transloco }}
+    </div>
+    <div
+      *ngFor="let player of view.invitations; trackBy: byId"
+      class="row invitation"
+    >
+      <span class="name">{{ player.name }}</span>
+      <div class="actions">
+        <button (click)="accept(player.id)">
+          {{ 'COMPONENT.PARTY_MENU.ACTIONS.JOIN' | transloco }}
+        </button>
+      </div>
+    </div>
+  </ng-container>
+
+  <ng-container *ngIf="view.members.length">
+    <div class="separator">
+      {{ 'COMPONENT.PARTY_MENU.MEMBERS' | transloco }}
+    </div>
+    <div
+      *ngFor="let player of view.members; trackBy: byId"
+      class="row"
+      [class.away]="!player.isLoaded"
+    >
+      <span class="name">
+        <i *ngIf="player.id === view.owner" class="crown"></i>{{ player.name }}
+      </span>
+      <div class="actions">
+        <button (click)="travel(player.id)">
+          {{ 'COMPONENT.PARTY_MENU.ACTIONS.TELEPORT' | transloco }}
+          <span class="fare">
+            {{ 'COMPONENT.PARTY_MENU.ACTIONS.FARE' | transloco: { gold: fare } }}
+          </span>
+        </button>
+        <ng-container *ngIf="view.leads">
+          <button
+            class="twice"
+            [class.asks]="sure === 'lead' + player.id"
+            (click)="press('lead' + player.id, makeLeader, player.id)"
+          >
+            <span>{{ 'COMPONENT.PARTY_MENU.ACTIONS.MAKE_LEADER' | transloco }}</span>
+            <span>{{ 'COMPONENT.PARTY_MENU.ACTIONS.SURE' | transloco }}</span>
+          </button>
+          <button
+            class="twice"
+            [class.asks]="sure === 'kick' + player.id"
+            (click)="press('kick' + player.id, kick, player.id)"
+          >
+            <span>{{ 'COMPONENT.PARTY_MENU.ACTIONS.KICK' | transloco }}</span>
+            <span>{{ 'COMPONENT.PARTY_MENU.ACTIONS.SURE' | transloco }}</span>
+          </button>
+        </ng-container>
+      </div>
+      <span class="where">
+        {{ 'COMPONENT.PARTY_MENU.LEVEL' | transloco: { level: player.level } }}
+        <ng-container *ngIf="player.cellName">· {{ player.cellName }}</ng-container>
+      </span>
+      <div *ngIf="player.isLoaded && player.health !== undefined" class="health">
+        <div [app-health]="player.health"></div>
+      </div>
+    </div>
+  </ng-container>
+
+  <div
+    *ngIf="view.others.length || !(view.members.length + view.invitations.length)"
+    class="separator"
+  >
+    {{ 'COMPONENT.PARTY_MENU.OTHERS' | transloco }}
+  </div>
+  <p
+    *ngIf="!(view.others.length + view.members.length + view.invitations.length)"
+    class="hint"
+  >
+    {{ 'COMPONENT.PARTY_MENU.NOBODY_HERE' | transloco }}
+  </p>
+  <div *ngFor="let player of view.others; trackBy: byId" class="row">
+    <span class="name">{{ player.name }}</span>
+    <div class="actions">
+      <button
+        *ngIf="view.leads || !view.inParty"
+        [disabled]="player.hasBeenInvited"
+        (click)="invite(player.id)"
+      >
+        {{
+          (player.hasBeenInvited
+            ? 'COMPONENT.PARTY_MENU.ACTIONS.INVITED'
+            : 'COMPONENT.PARTY_LIST.INVITE'
+          ) | transloco
+        }}
+      </button>
+    </div>
+    <span class="where">
+      {{ 'COMPONENT.PARTY_MENU.LEVEL' | transloco: { level: player.level } }}
+    </span>
+  </div>
+  <p *ngIf="view.others.length && view.inParty && !view.leads" class="hint">
+    {{ 'COMPONENT.PARTY_MENU.ASK_LEADER' | transloco: { name: view.leader } }}
+  </p>
+
+  <ng-container *ngIf="view.members.length">
+    <div class="separator">
+      {{ 'COMPONENT.PARTY_MENU.TOGETHER' | transloco }}
+    </div>
+    <button
+      *ngIf="view.members.length <= 2"
+      class="switch"
+      role="checkbox"
+      [attr.aria-checked]="view.options.map"
+      (click)="switchMap(view.options.map)"
+    >
+      <i [class.on]="view.options.map"></i>
+      <span>
+        {{ 'COMPONENT.PARTY_MENU.MAP.NAME' | transloco }}
+        <small>{{ 'COMPONENT.PARTY_MENU.MAP.HINT' | transloco }}</small>
+      </span>
+    </button>
+    <button
+      class="switch"
+      role="checkbox"
+      [attr.aria-checked]="view.options.steps"
+      (click)="switchSteps(view.options.steps)"
+    >
+      <i [class.on]="view.options.steps"></i>
+      <span>
+        {{ 'COMPONENT.PARTY_MENU.STEPS.NAME' | transloco }}
+        <small>{{ 'COMPONENT.PARTY_MENU.STEPS.HINT' | transloco }}</small>
+      </span>
+    </button>
+    <button
+      class="switch"
+      role="checkbox"
+      [attr.aria-checked]="view.options.anywhere"
+      (click)="switchAnywhere(view.options.anywhere)"
+    >
+      <i [class.on]="view.options.anywhere"></i>
+      <span>
+        {{ 'COMPONENT.PARTY_MENU.ANYWHERE.NAME' | transloco }}
+        <small>{{ 'COMPONENT.PARTY_MENU.ANYWHERE.HINT' | transloco }}</small>
+      </span>
+    </button>
+  </ng-container>
+
+  <button class="rules-title" (click)="showRules = !showRules">
+    {{ 'COMPONENT.PARTY_MENU.RULES.TITLE' | transloco }}
+    <i [class.open]="showRules"></i>
+  </button>
+  <ul *ngIf="showRules">
+    <li *ngFor="let rule of ['WORLD', 'QUESTS', 'TOGETHER', 'CHOICES', 'TIME']">
+      {{ 'COMPONENT.PARTY_MENU.RULES.' + rule | transloco }}
+    </li>
+  </ul>
+
+  <button
+    *ngIf="view.inParty"
+    class="leave twice"
+    [class.asks]="sure === 'leave'"
+    (click)="press('leave', leave)"
+  >
+    <span>{{ 'COMPONENT.PARTY_MENU.LEAVE_PARTY' | transloco }}</span>
+    <span>{{ 'COMPONENT.PARTY_MENU.ACTIONS.SURE' | transloco }}</span>
+  </button>
+</ng-container>

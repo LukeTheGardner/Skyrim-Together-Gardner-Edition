@@ -1,0 +1,34 @@
+@import 'env';
+
+@import 'functions/mod';
+@import 'mixins/gapped-vertical';
+
+.container {
+  @include gapped-vertical($-size-gap);
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+
+  ::ng-deep {
+    strong {
+      color: mod($-color-background, 1);
+    }
+  }
+}
+
+.instructions > * {
+  text-align: center;
+  margin: 0.3em;
+  line-height: $-size-line;
+}
+
+input {
+  width: 100%;
+
+  text-align: center;
+}
+
+.warning {
+  color: rgb(247, 54, 54);
+}

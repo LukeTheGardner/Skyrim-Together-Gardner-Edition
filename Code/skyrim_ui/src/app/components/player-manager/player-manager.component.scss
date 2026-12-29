@@ -1,0 +1,24 @@
+@import 'env';
+@import 'functions/mod';
+
+:host {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+h1 {
+  margin: 0 0 0.75rem;
+  text-align: center;
+  text-transform: uppercase;
+  font-size: 1.8rem;
+  font-weight: normal;
+  letter-spacing: 0.18em;
+  color: mod($-color-background, 0.95);
+}
+
+.actions {
+  margin-top: 0.75rem;
+  display: flex;
+  justify-content: center;
+}
