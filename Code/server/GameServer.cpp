@@ -636,9 +636,14 @@ void GameServer::OnUpdate()
         const auto& session = Gardner::SelectedSession();
         const uint32_t seconds = session.LifetimeSeconds(uLabLifetimeSeconds.value_as<uint32_t>());
         const bool expired = Gardner::LifetimeExpired(seconds, elapsed);
-        if (expired || std::filesystem::exists("gardner.stop", error) || error)
+        // Only the player launcher owns this delete-on-close file. Manual servers have no owner.
+        static const bool managed = std::getenv("GARDNER_MANAGED_SERVER") != nullptr;
+        const bool stop = std::filesystem::exists("gardner.stop", error);
+        const bool ownerGone = managed && !stop && !error && !std::filesystem::exists("gardner.owner", error);
+        if (expired || stop || error || ownerGone)
         {
-            spdlog::info("Gardner stop reason {} after {} ms", expired ? "lifetime" : error ? "marker error" : "stop marker", elapsed);
+            const char* reason = expired ? "lifetime" : error ? "marker error" : stop ? "stop marker" : "launcher closed";
+            spdlog::info("Gardner stop reason {} after {} ms", reason, elapsed);
             Kill();
         }
         else if (seconds != 0 && !m_requestStop && session.Family())

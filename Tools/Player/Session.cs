@@ -20,6 +20,7 @@ namespace GardnerPlayer
         private readonly string basePath, root, home, game;
         private Process client, server;
         private string serverWork;
+        private FileStream serverOwner;
         private bool disposed;
         private volatile bool playing, hosting;
         private volatile string status = "Ready";
@@ -218,7 +219,12 @@ namespace GardnerPlayer
                     throw new InvalidOperationException("Server setup failed. Check that the runner and STServer.dll match.");
             }
             Configure(Path.Combine(serverWork, "config", "STServer.ini"));
-            server = Launch(ServerInfo(""), "host", invite);
+            // Windows removes this file even if Gardner exits before it can call StopServer.
+            serverOwner = new FileStream(Path.Combine(serverWork, "gardner.owner"), FileMode.CreateNew,
+                FileAccess.Write, FileShare.Read | FileShare.Delete, 1, FileOptions.DeleteOnClose);
+            var info = ServerInfo("");
+            info.EnvironmentVariables["GARDNER_MANAGED_SERVER"] = "1";
+            server = Launch(info, "host", invite);
             var elapsed = Stopwatch.StartNew();
             while (elapsed.ElapsedMilliseconds < 10000 && !server.WaitForExit(100))
             {
@@ -264,8 +270,8 @@ namespace GardnerPlayer
                 }
                 catch
                 {
-                    StopServer();
-                    status = "Could not start the game";
+                    if (StopServer())
+                        status = "Could not start the game";
                     throw;
                 }
             }
@@ -279,8 +285,8 @@ namespace GardnerPlayer
                 int code = client.ExitCode;
                 client.Dispose();
                 client = null;
-                StopServer();
-                status = code == 0 ? "Game closed" : "Game exited with code " + code + ". Check Player\\Client\\logs\\tp_client.log.";
+                if (StopServer())
+                    status = code == 0 ? "Game closed" : "Game exited with code " + code + ". Check Player\\Client\\logs\\tp_client.log.";
                 playing = false;
             }
         }
@@ -292,21 +298,36 @@ namespace GardnerPlayer
                 if (server != sender) return;
                 server.Dispose();
                 server = null;
+                ReleaseServerOwner();
                 hosting = false;
                 status = "The server closed. Save and quit Skyrim before hosting again.";
             }
         }
 
-        internal void StopServer()
+        private void ReleaseServerOwner()
+        {
+            if (serverOwner == null) return;
+            serverOwner.Dispose();
+            serverOwner = null;
+        }
+
+        internal bool StopServer()
         {
             lock (gate)
             {
-                if (server == null) return;
+                if (server == null)
+                {
+                    ReleaseServerOwner();
+                    return true;
+                }
                 var child = server;
                 server = null;
                 child.Exited -= ServerExited;
+                hosting = false;
+                using (serverOwner)
                 using (child)
                 {
+                    serverOwner = null;
                     if (!child.HasExited)
                     {
                         string marker = Path.Combine(serverWork, "gardner.stop");
@@ -316,16 +337,23 @@ namespace GardnerPlayer
                         }
                         catch (IOException) { /* A marker may already exist. */ }
                         catch (UnauthorizedAccessException) { /* Fall back to the owned process handle. */ }
+                        // Allow the server to stop gracefully before using the fallback.
                         if (!child.WaitForExit(10000))
                         {
                             // Only this session's owned server can reach the timeout fallback.
                             try { child.Kill(); }
                             catch (InvalidOperationException) { /* It exited during the timeout. */ }
+                            catch (System.ComponentModel.Win32Exception) { /* Check for exit below. */ }
+                            if (!child.WaitForExit(2000))
+                            {
+                                status = "Server shutdown could not be confirmed. Check UDP 10578 before hosting again.";
+                                return false;
+                            }
                         }
                     }
                 }
-                hosting = false;
                 status = "Server stopped";
+                return true;
             }
         }
 

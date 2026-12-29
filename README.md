@@ -4,7 +4,9 @@ Play Skyrim Special Edition with one or two friends. Each player keeps their own
 
 ## Install and play
 
-**Players need `Gardner-CD-v2.6.2-Windows.zip`.** Look for that file under **Releases**. If it’s missing, a player download hasn’t been published here yet. GitHub’s green **Code → Download ZIP** button only downloads developer files.
+**[Download Gardner v2.6.2 for Windows](https://github.com/LukeTheGardner/Skyrim-Together-Gardner-Edition/releases/download/v2.6.2/Gardner-CD-v2.6.2-Windows.zip)** · [Release notes and checksum](https://github.com/LukeTheGardner/Skyrim-Together-Gardner-Edition/releases/tag/v2.6.2)
+
+The player ZIP includes the launcher and server. GitHub’s green **Code → Download ZIP** button only downloads developer files.
 
 You’ll need Windows 10 or 11, your own Steam copy of Skyrim Special Edition **1.6.1170 or 1.7.104**, and [Address Library](https://www.nexusmods.com/skyrimspecialedition/mods/32444). Gardner keeps your co-op game and saves separate, so you’ll need space for another copy of Skyrim.
 
