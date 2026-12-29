@@ -42,7 +42,7 @@ Console::StringSetting sAdminPassword{"GameServer:sAdminPassword", "Password for
 Console::StringSetting sPassword{"GameServer:sPassword", "Password players need to join the server. Leave empty to let anyone join", ""};
 Console::Setting bAnnounceServer{"LiveServices:bAnnounceServer", "Whether to list the server on the public server list", false};
 
-Console::Setting uLabLifetimeSeconds{"Gardner:uLabLifetimeSeconds", "Private lab server lifetime in seconds, clamped to 1-7200", 120u, Console::SettingsFlags::kLocked};
+Console::Setting uLabLifetimeSeconds{"Gardner:uLabLifetimeSeconds", "Test server lifetime in seconds. Player-hosted sessions have no timer.", 120u, Console::SettingsFlags::kLocked};
 
 Console::Setting bCooperativeBounties{"Gardner:bCooperativeBounties", "Review paired bounty kills for explicitly joined parties", false, Console::SettingsFlags::kLocked};
 Console::Setting bRecoverBounties{"Gardner:bRecoverBounties", "Allow recovery of earned receipts in the same loaded session", false, Console::SettingsFlags::kLocked};
@@ -627,20 +627,21 @@ void GameServer::OnUpdate()
 
     dispatcher.trigger(UpdateEvent{cDeltaSeconds});
 
-    // Headless tests get a bounded lifetime and a local, graceful stop signal.
+    // Always check for a graceful stop, even when there is no deadline.
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(cNow - m_startTime).count();
     if (elapsed >= m_nextLabCheckMs)
     {
         m_nextLabCheckMs = elapsed + 200;
         std::error_code error;
-        const uint32_t seconds = std::clamp(uLabLifetimeSeconds.value_as<uint32_t>(), 1u, 7200u);
-        const bool expired = elapsed >= seconds * 1000LL;
+        const auto& session = Gardner::SelectedSession();
+        const uint32_t seconds = session.LifetimeSeconds(uLabLifetimeSeconds.value_as<uint32_t>());
+        const bool expired = Gardner::LifetimeExpired(seconds, elapsed);
         if (expired || std::filesystem::exists("gardner.stop", error) || error)
         {
             spdlog::info("Gardner stop reason {} after {} ms", expired ? "lifetime" : error ? "marker error" : "stop marker", elapsed);
             Kill();
         }
-        else if (!m_requestStop && Gardner::SelectedSession().Family())
+        else if (seconds != 0 && !m_requestStop && session.Family())
         {
             if (const auto warning = Gardner::ExpiryWarning(seconds, elapsed, m_expiryWarning))
             {

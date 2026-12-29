@@ -20,7 +20,7 @@ Everyone needs the same Gardner download and a connection to the same private ne
 - **Joining?** Choose **Join**, paste the invite and start Skyrim.
 - **Everyone** loads a character outside Helgen, presses **F2** or **Right Ctrl**, chooses **Connect** and forms a party.
 
-The host runs the server automatically for up to two hours. Closing the host’s game ends the session. Use a new invite next time. Keep the invite private and use a trusted network.
+There’s no time limit. The server starts automatically and stops when the host closes Skyrim. Use a new invite next time. Keep the invite private and use a trusted network.
 
 The original Reborn client and earlier private builds can’t join this version. For stock Reborn, use the [original setup guide](https://wiki.tiltedphoques.com/tilted-online/guides/getting-started).
 

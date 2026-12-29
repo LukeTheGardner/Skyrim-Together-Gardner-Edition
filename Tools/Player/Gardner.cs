@@ -245,7 +245,7 @@ namespace GardnerPlayer
             if (host) Element<TextBox>("Address").Text = Session.LocalAddress();
             Element<TextBlock>("RoleTitle").Text = host ? "Invite up to two friends" : join ? "Join a friend" : "Start your adventure";
             Element<TextBlock>("RoleHint").Text = host
-                ? "Host for up to two hours. Share your invite privately with friends on your network."
+                ? "No time limit. Closing Skyrim ends the session. Share your invite privately."
                 : join ? "Use the same private network as your host. Paste the full invite into the box below."
                 : "Start a new character or load a co-op save without opening a server.";
             launch.Content = host ? "_Copy invite and host" : join ? "_Join and start Skyrim" : "_Start Skyrim";

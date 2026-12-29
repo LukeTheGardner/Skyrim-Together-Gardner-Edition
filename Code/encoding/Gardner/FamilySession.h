@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Gardner/LabPolicy.h>
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <string_view>
@@ -9,6 +10,11 @@ namespace Gardner
 {
 inline constexpr uint16_t kFamilyPort = 10578;
 inline constexpr uint32_t kHome = 0x7F000001;
+
+[[nodiscard]] constexpr bool LifetimeExpired(uint32_t aLimit, int64_t aElapsedMs) noexcept
+{
+    return aLimit != 0 && aElapsedMs >= aLimit * 1000LL;
+}
 
 // Emit at most one notice per threshold. A delayed frame skips obsolete notices.
 [[nodiscard]] constexpr uint8_t ExpiryWarning(uint32_t aLimit, int64_t aElapsedMs, uint8_t aPrevious) noexcept
@@ -36,6 +42,14 @@ struct FamilySession
     }
 
     [[nodiscard]] constexpr uint16_t Port() const noexcept { return Family() ? kFamilyPort : kLabPort; }
+
+    // Hosts have no deadline, including installs with an old lab timer in STServer.ini.
+    [[nodiscard]] constexpr uint32_t LifetimeSeconds(uint32_t aLabSeconds) const noexcept
+    {
+        if (Mode == SessionMode::Host || (Mode == SessionMode::Rehearsal && aLabSeconds == 0))
+            return 0;
+        return std::clamp(aLabSeconds, 1u, 7200u);
+    }
 
     [[nodiscard]] constexpr bool CanHost(uint32_t aPort, bool aAnnounce, bool aStockPasswords, uint32_t aSlots) const noexcept
     {

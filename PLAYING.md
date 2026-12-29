@@ -152,7 +152,8 @@ Edit the existing entries in `CoopServer\config\STServer.ini`. Running `--genera
 | --- | --- |
 | `[GameServer]` | `uPort=10578`, `uMaxPlayerCount=3`, empty `sPassword=` and `sAdminPassword=` |
 | `[LiveServices]` | `bAnnounceServer=false` |
-| `[Gardner]` | `uLabLifetimeSeconds=7200` for a two-hour session |
+
+Host mode has no time limit and ignores `uLabLifetimeSeconds`. If you start the server manually, stop it after playing.
 
 Host mode listens on **all IPv4 interfaces**. Use a trusted private network, limit access to your players and keep UDP 10578 off the public internet. Generate a fresh 32-character lowercase hexadecimal key for each session, for example with a password manager generating 16 random bytes as hex. Give it to your guests privately. Keep it out of command history, logs, screenshots and Git.
 

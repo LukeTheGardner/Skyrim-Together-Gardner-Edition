@@ -26,8 +26,8 @@ Guests     Choose Join, paste the invite, then start Skyrim.
 Everyone   Load your character outside Helgen. Press F2 or Right Ctrl,
            choose Connect and form a party.
 
-The server runs on the host PC for up to two hours. It stops when the
-host closes Skyrim. Start a new session with a fresh invite next time.
+There is no time limit. When the host closes Skyrim, the server stops.
+Use a fresh invite next time.
 Hosting uses UDP 10578. Keep the server on a trusted private network.
 
 This is an unofficial modified fork of Skyrim Together Reborn.

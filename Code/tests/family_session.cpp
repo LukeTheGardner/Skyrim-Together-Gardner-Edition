@@ -35,7 +35,36 @@ TEST_CASE("Only an explicit three-player private session can host the regular fa
         REQUIRE(ParseFamily("join", p, key).Mode == SessionMode::Invalid);
 }
 
-TEST_CASE("Bounded family sessions warn once per deadline and skip missed intervals", "[gardner.family]")
+TEST_CASE("Player hosts have no expiry or end-of-session warnings, even with an old config", "[gardner.family]")
+{
+    using namespace Gardner;
+    constexpr auto host = ParseFamily("host", "", "1234567890abcdef1234567890abcdef");
+    for (const uint32_t configured : {0u, 120u, 7200u})
+    {
+        const auto seconds = host.LifetimeSeconds(configured);
+        REQUIRE(seconds == 0);
+        for (const auto elapsed : {6300000LL, 7140000LL, 7199999LL, 7200000LL, 7200001LL, 86400000LL})
+        {
+            REQUIRE_FALSE(LifetimeExpired(seconds, elapsed));
+            REQUIRE(ExpiryWarning(seconds, elapsed, 0) == 0);
+        }
+    }
+}
+
+TEST_CASE("Local tests stay bounded and rehearsals can exercise an untimed session", "[gardner.family]")
+{
+    using namespace Gardner;
+    constexpr auto local = ParseFamily("", "", "");
+    constexpr auto rehearsal = ParseFamily("rehearsal", "", "1234567890abcdef1234567890abcdef");
+    REQUIRE(local.LifetimeSeconds(0) == 1);
+    REQUIRE(local.LifetimeSeconds(7201) == 7200);
+    REQUIRE_FALSE(LifetimeExpired(local.LifetimeSeconds(120), 119999));
+    REQUIRE(LifetimeExpired(local.LifetimeSeconds(120), 120000));
+    REQUIRE(rehearsal.LifetimeSeconds(0) == 0);
+    REQUIRE(LifetimeExpired(rehearsal.LifetimeSeconds(30), 30000));
+}
+
+TEST_CASE("Bounded rehearsals warn once per deadline and skip missed intervals", "[gardner.family]")
 {
     using Gardner::ExpiryWarning;
     REQUIRE(ExpiryWarning(600, 585000, 0) == 0);

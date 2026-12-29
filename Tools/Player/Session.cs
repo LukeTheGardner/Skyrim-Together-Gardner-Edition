@@ -174,7 +174,7 @@ namespace GardnerPlayer
             var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 { "GameServer:uPort", "10578" }, { "GameServer:uMaxPlayerCount", "3" },
                 { "GameServer:sPassword", "" }, { "GameServer:sAdminPassword", "" },
-                { "LiveServices:bAnnounceServer", "false" }, { "Gardner:uLabLifetimeSeconds", "7200" }
+                { "LiveServices:bAnnounceServer", "false" }, { "Gardner:uLabLifetimeSeconds", "0" }
             };
             string[] lines = File.ReadAllLines(path);
             string section = "";
