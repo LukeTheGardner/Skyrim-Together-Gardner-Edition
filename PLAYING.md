@@ -1,6 +1,6 @@
-# Run a local test on Skyrim SE 1.6.1170
+# Set up Skyrim SE 1.6.1170 for local testing and private co-op
 
-This walkthrough uses the Windows x64 **host** layout and a new character. The server listens on this PC only. You can build and run the unit tests without installing a game.
+Use the Windows x64 **host** folder layout on each PC and start with a disposable character. Test on one PC first. The [optional private co-op steps](#play-with-one-or-two-friends) come last. The game is only required for play.
 
 ## Stage a separate game
 
@@ -14,6 +14,7 @@ $stock = (Get-Item -LiteralPath (Read-Host 'Folder containing SkyrimSE.exe')).Fu
 $library = Get-Item -LiteralPath (Read-Host 'Path to versionlib-1-6-1170-0.bin')
 $parent = (Get-Item -LiteralPath (Read-Host 'Parent folder for this trial')).FullName
 $root = Join-Path $parent 'GardnerTrial'
+$source = (Get-Item -LiteralPath '.').FullName
 $game = "$root\Game\GardnerEdition\Alpha-1170"
 $client = "$game\Data\SkyrimTogetherReborn"
 $userDir = "$root\Profiles\GardnerEdition\Alpha"
@@ -29,6 +30,7 @@ if (!(Select-String -LiteralPath 'build\BuildInfo.h' -SimpleMatch $stamp -Quiet)
 if ((Get-Item -LiteralPath "$stock\SkyrimSE.exe").VersionInfo.FileVersionRaw -ne [version]'1.6.1170.0' -or
     $library.Name -ne 'versionlib-1-6-1170-0.bin') { throw 'Check the game and Address Library versions' }
 if ($root -notmatch '^[A-Za-z]:\\[ -~]+$' -or $userDir.Length -gt 165 -or
+    $root.StartsWith("$source\", [StringComparison]::OrdinalIgnoreCase) -or
     $root.StartsWith("$stock\", [StringComparison]::OrdinalIgnoreCase) -or (Test-Path -LiteralPath $root)) {
     throw 'Choose a new, short trial path outside the installed game'
 }
@@ -90,7 +92,7 @@ $header | Set-Content -LiteralPath "$settings\SkyrimCustom.ini" -Encoding ascii
 Have Steam running in Offline Mode on the same desktop. This example sets environment variables only for child processes. The launcher checks the build stamp, game path, executable location and save overrides before starting.
 
 ```powershell
-function Start-GardnerTrial([string]$folder, [string]$program, [string[]]$options = @()) {
+function Start-GardnerTrial([string]$folder, [string]$program, [string[]]$options = @(), [hashtable]$session = @{}) {
     $info = [Diagnostics.ProcessStartInfo]::new("$folder\$program")
     $info.WorkingDirectory = $folder
     $info.UseShellExecute = $false
@@ -106,6 +108,9 @@ function Start-GardnerTrial([string]$folder, [string]$program, [string[]]$option
     $info.Environment['TEMP'] = "$userDir\Temp"
     $info.Environment['TMP'] = "$userDir\Temp"
     $info.Environment['GARDNER_ALPHA_BUILD'] = $stamp
+    foreach ($key in 'GARDNER_SESSION_MODE','GARDNER_SESSION_HOST','GARDNER_SESSION_KEY') {
+        if ($session.ContainsKey($key)) { $info.Environment[$key] = $session[$key] }
+    }
     [Diagnostics.Process]::Start($info)
 }
 $gameProcess = Start-GardnerTrial $client 'SkyrimTogether.exe' @('--exePath', "$game\SkyrimSE.exe")
@@ -126,6 +131,50 @@ Get-NetUDPEndpoint -OwningProcess $listener.Id | Select-Object LocalAddress, Loc
 
 Expect only `127.0.0.1` on port `31584`. Press **Right Ctrl** or **F2**, choose **Connect**, verify the connection and disconnect. Quit normally. For an early shutdown, create `gardner.stop` in the trial's `Server` folder. Its presence also stops future runs. Keep the entire trial outside Git.
 
-## Before inviting anyone
+## Play with one or two friends
 
-The steps above cannot accept remote players. A private session needs matching client and server builds from the same commit, compatible game data on each PC and a separate session launcher. This repository does not include the private invite panel or player kit. The host and its server must select `host`, guests select `join` with the host's IPv4 address, and all processes use the same fresh private session key. The host uses UDP 10578, three slots, empty INI passwords and disabled announcements. Keep keys out of files, logs and Git. See [FamilySession.h](Code/encoding/Gardner/FamilySession.h) for the process environment contract.
+Each person needs their own trial, matching game data and **the same Git commit**. Close the local game and wait for the local server to stop. Keep the PowerShell session above open on each PC. If you restart PowerShell, restore the folder variables, build stamp and function from above without copying files again. The following commands use the same isolated folders and skip the private desktop invite panel.
+
+**Host only.** Create a new directory for the co-op server, separate from the local test. Pick a different new name if it already exists.
+
+```powershell
+$coop = "$root\CoopServer"
+New-Item -ItemType Directory -Path $coop -ErrorAction Stop | Out-Null
+Copy-Item -LiteralPath "$bin\SkyrimTogetherServer.exe","$bin\STServer.dll" -Destination $coop
+$config = Start-GardnerTrial $coop 'SkyrimTogetherServer.exe' @('--generate-config')
+$config.WaitForExit()
+if ($config.ExitCode -ne 0) { throw 'Config generation failed' }
+```
+
+Edit the existing entries in `CoopServer\config\STServer.ini`. Running `--generate-config` again resets them.
+
+| Section | Values |
+| --- | --- |
+| `[GameServer]` | `uPort=10578`, `uMaxPlayerCount=3`, empty `sPassword=` and `sAdminPassword=` |
+| `[LiveServices]` | `bAnnounceServer=false` |
+| `[Gardner]` | `uLabLifetimeSeconds=7200` for a two-hour session |
+
+Host mode listens on **all IPv4 interfaces**. Use a trusted private network, limit access to your players and keep UDP 10578 off the public internet. Generate a fresh 32-character lowercase hexadecimal key for each session, for example with a password manager generating 16 random bytes as hex. Give it to your guests privately. Keep it out of command history, logs, screenshots and Git.
+
+**Everyone.** Run this once per session. The host chooses `host` and each guest chooses `join`. Enter only the host's private IPv4 address when prompted, with no port.
+
+```powershell
+$role = Read-Host 'Type host or join'
+if ($role -cnotin 'host','join') { throw 'Choose host or join' }
+$session = @{
+    GARDNER_SESSION_MODE = $role
+    GARDNER_SESSION_KEY = Read-Host 'Private session key' -MaskInput
+}
+if ($session.GARDNER_SESSION_KEY -cnotmatch '^[0-9a-f]{32}$') { throw 'Check the session key' }
+if ($role -eq 'join') {
+    $session.GARDNER_SESSION_HOST = Read-Host 'Host IPv4 address'
+} else {
+    $listener = Start-GardnerTrial $coop 'SkyrimTogetherServer.exe' -session $session
+    Start-Sleep -Seconds 2
+    if ($listener.HasExited) { throw 'Check the server INI, port and logs' }
+}
+$gameProcess = Start-GardnerTrial $client 'SkyrimTogether.exe' @('--exePath', "$game\SkyrimSE.exe") -session $session
+$session.Clear()
+```
+
+Wait for the host to confirm the server is running. Load each character, open the overlay and choose **Connect**. The native client uses the selected session. Form a party in-game. For a fresh session, close the clients and server first, then use a new key. See [FamilySession.h](Code/encoding/Gardner/FamilySession.h) for the protocol checks.
