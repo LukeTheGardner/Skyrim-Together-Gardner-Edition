@@ -2,9 +2,25 @@
 
 Play Skyrim Special Edition with one or two friends. Each player keeps their own character, quest journal and saves.
 
-**v2.10.0 is a source release.** [Build the client and server](GETTINGSTARTED.md) from the same Git commit on every PC. The network checks the full commit ID. GitHub’s **Download ZIP** omits the Git metadata needed for matching builds.
+**[Download Gardner CD v2.10.0 for Windows](https://github.com/LukeTheGardner/Skyrim-Together-Gardner-Edition/releases/download/v2.10.0/Gardner-CD-v2.10.0-Windows.zip)** · [SHA-256 checksum](https://github.com/LukeTheGardner/Skyrim-Together-Gardner-Edition/releases/download/v2.10.0/Gardner-CD-v2.10.0-Windows.sha256) · [Release notes](https://github.com/LukeTheGardner/Skyrim-Together-Gardner-Edition/releases/tag/v2.10.0)
 
-Looking for a ready-to-play Windows download? The [older v2.6.2 release](https://github.com/LukeTheGardner/Skyrim-Together-Gardner-Edition/releases/tag/v2.6.2) predates mission comparison and cannot join a v2.10.0 session.
+## Install and play
+
+Get **Gardner-CD-v2.10.0-Windows.zip** from the link above. It includes the launcher, both supported client builds and the server. GitHub’s **Code → Download ZIP** button downloads the developer files.
+
+1. Have your Steam copy of Skyrim Special Edition **1.6.1170 or 1.7.104** and matching [Address Library](https://www.nexusmods.com/skyrimspecialedition/mods/32444) ready. You’ll need Windows 10 or 11 and space for another copy of the game.
+2. Extract the whole ZIP and open **Gardner.exe**. Check both paths and select **Install Gardner**. Keep the extracted folder for next time. The new `CD-2.10.0` installation has its own saves.
+3. Open Steam in Offline Mode. Choose **Play solo** and finish Helgen with a new character.
+
+## Play with friends
+
+Everyone needs this same Windows download and a trusted private network.
+
+- **Host** — choose **Host → Copy invite and host**. Send the invite privately to your friends.
+- **Guests** — choose **Join**, paste the invite and start Skyrim.
+- **Everyone** — load a character outside Helgen, press **F2** or **Right Ctrl**, choose **Connect** and form a party.
+
+Launcher-hosted sessions have no time limit. Closing Skyrim on the host PC stops the server. Use a fresh invite for each session and keep UDP 10578 off the public internet.
 
 ## Mission sync
 
@@ -23,15 +39,12 @@ With both characters loaded and in the same party, use the in-game chat.
 
 Regular party dialogue sharing has its own `/queststeps` setting. Use fresh test saves when trying a new build.
 
-## Build and play
+## Build from source
 
-You’ll need Windows 10 or 11, your own Steam copy of Skyrim Special Edition **1.6.1170 or 1.7.104**, [Address Library](https://www.nexusmods.com/skyrimspecialedition/mods/32444) and space for a separate game copy.
+To match the Windows download, clone the repository and run `git checkout v2.10.0` before building. The client and server must have the same full Git commit ID. Source ZIPs omit the Git metadata needed for matching builds.
 
-1. [Clone and compile Gardner](GETTINGSTARTED.md). Keep the four [Tilted libraries](Libraries) included here. No submodule setup is needed.
-2. [Set up a local trial on 1.6.1170](PLAYING.md) or [build the Windows launcher and player kit for both versions](Tools/Player/README.md).
-3. For a local kit, follow [Start here](Tools/Player/START%20HERE.txt). Finish Helgen, connect on a trusted private network and form a party. Keep invites private.
-
-Launcher-hosted sessions have no time limit. The server stops when the host closes Skyrim. Use a new invite each time.
+- [Compile the client and server](GETTINGSTARTED.md). The four [Tilted libraries](Libraries) are included.
+- [Test a local build on 1.6.1170](PLAYING.md) or [package the Windows launcher for both versions](Tools/Player/README.md).
 
 For stock Skyrim Together Reborn, use the [original setup guide](https://wiki.tiltedphoques.com/tilted-online/guides/getting-started).
 
