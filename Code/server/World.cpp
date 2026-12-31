@@ -16,6 +16,7 @@
 #include <Services/MapService.h>
 #include <Services/TradeService.h>
 #include <Services/RideService.h>
+#include <Services/ShelfService.h>
 
 #include <es_loader/ESLoader.h>
 
@@ -45,6 +46,7 @@ World::World()
     ctx().emplace<MapService>(*this, m_dispatcher);
     ctx().emplace<TradeService>(*this, m_dispatcher);
     ctx().emplace<RideService>(*this, m_dispatcher);
+    ctx().emplace<ShelfService>(*this, m_dispatcher);
 
     ESLoader::ESLoader loader;
     // emplace loaded mods into modscomponent.

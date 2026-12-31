@@ -14,6 +14,8 @@
 
 #include <World.h>
 #include <Services/InventoryService.h>
+#include <Services/HomeService.h>
+#include <Services/HelpService.h>
 #include <Services/ObjectService.h>
 #include <Services/PapyrusService.h>
 #include <Events/ActivateEvent.h>
@@ -1271,6 +1273,9 @@ bool TP_MAKE_THISCALL(HookActivate, TESObjectREFR, TESObjectREFR* apActivator, u
         // This player has the same companion, and the two look alike.
         if (pShown->GetExtension()->IsBeside() && pActivator && pActivator->formID == 0x14)
             Utils::ShowHudMessage("This one travels with your partner.");
+        // Without a word it looks like a broken quest.
+        else if (pShown->GetExtension()->IsStandIn() && !pShown->IsMount() && pActivator && pActivator->formID == 0x14)
+            World::Get().ctx().at<HelpService>().Meet(pShown);
         return false;
     }
     // The body of a copy opens as soon as it holds what its owner's one does. Nobody finds a second roll in it.
@@ -1294,6 +1299,8 @@ bool TP_MAKE_THISCALL(HookActivate, TESObjectREFR, TESObjectREFR* apActivator, u
     if (auto* pOther = Cast<Actor>(apThis); pOther && pActivator && pActivator->formID == 0x14 && !World::Get().GetStoryService().MayTalk(pOther))
         return false;
     if (pActivator && pActivator->formID == 0x14 && !InventoryService::MayOpen(apThis))
+        return false;
+    if (pActivator && pActivator->formID == 0x14 && HomeService::LetOut(apThis))
         return false;
 
     if (pActivator && pActivator->formID == 0x14)

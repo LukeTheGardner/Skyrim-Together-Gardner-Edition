@@ -20,6 +20,7 @@
 #include <Messages/PlayerLevelRequest.h>
 #include <Messages/NotifyPlayerLevel.h>
 #include <Messages/NotifyPlayerCellChanged.h>
+#include <Messages/NotifyRemoveCharacter.h>
 
 namespace
 {
@@ -161,6 +162,24 @@ void PlayerService::HandleExteriorCellEnter(const PacketEvent<EnterExteriorCellR
     }
 }
 
+// In whose home somebody is. Each player lives in their own one, although every game knows the room by the same number.
+uint32_t PlayerService::HouseOf(const Player* apPlayer, const EnterInteriorCellRequest& acMessage) const noexcept
+{
+    if (GameServer::Get()->SharesHomes())
+        return 0;
+    const auto number = [this](const Player* apOwner)
+    { return m_houses.try_emplace(std::string(apOwner->GetUsername().c_str()), static_cast<uint32_t>(m_houses.size() + 1)).first->second; };
+    const auto& party = apPlayer->GetParty().JoinedPartyId;
+    const auto* pHost = acMessage.Host && acMessage.Host != apPlayer->GetId() ? m_world.GetPlayerManager().GetById(acMessage.Host) : nullptr;
+    // From the cellar into the hall it is the same house, wherever the friend is by now.
+    if (acMessage.Stays && acMessage.Host && apPlayer->GetCellComponent().House)
+        return apPlayer->GetCellComponent().House;
+    // The friend may be a guest there as well.
+    if (pHost && party && pHost->GetParty().JoinedPartyId == party)
+        return pHost->GetCellComponent().Cell == acMessage.CellId ? pHost->GetCellComponent().House : number(pHost);
+    return acMessage.Own ? number(apPlayer) : 0;
+}
+
 void PlayerService::HandleInteriorCellEnter(const PacketEvent<EnterInteriorCellRequest>& acMessage) const noexcept
 {
     auto* pPlayer = acMessage.pPlayer;
@@ -170,6 +189,7 @@ void PlayerService::HandleInteriorCellEnter(const PacketEvent<EnterInteriorCellR
     const auto left = pPlayer->GetCellComponent();
 
     auto cell = CellIdComponent{message.CellId, {}, {}};
+    cell.House = HouseOf(pPlayer, message);
     pPlayer->SetCellComponent(cell);
 
     m_world.GetDispatcher().trigger(PlayerLeaveCellEvent(left.Cell));
@@ -194,8 +214,22 @@ void PlayerService::HandleInteriorCellEnter(const PacketEvent<EnterInteriorCellR
         if (ownedComponent.GetOwner() == pPlayer)
             continue;
 
-        if (message.CellId != characterView.get<CellIdComponent>(character).Cell || !m_world.Sees(pPlayer, character))
+        const auto& place = characterView.get<CellIdComponent>(character);
+        if (!cell.IsInRange(place, false) || !m_world.Sees(pPlayer, character))
+        {
+            // Somebody who goes from their own home over to a friend's never leaves the room. Their game would keep everybody whom it
+            // has seen there. All others have been told already. Another player may have been announced there a moment ago, and their
+            // own pose, which moves the place of their character on, is still on its way.
+            const auto* pGuest = characterView.get<CharacterComponent>(character).IsPlayer() ? ownedComponent.GetOwner() : nullptr;
+            const bool met = left.IsInRange(place, false) || (pGuest && left.IsInRange(pGuest->GetCellComponent(), false));
+            if (left.Cell == cell.Cell && met && !m_world.all_of<FormIdComponent>(character))
+            {
+                NotifyRemoveCharacter departure;
+                departure.ServerId = World::ToInteger(character);
+                pPlayer->Send(departure);
+            }
             continue;
+        }
 
         m_world.GetCharacterService().Announce(pPlayer, character);
     }
@@ -247,6 +281,7 @@ struct RescueWindow
 {
     uint64_t LastCycle{}, ChangedAt{};
     GameId Cell{}, Space{};
+    uint32_t House{};
     RescueSignal Down{};
     Gardner::RescueDecision Decision{};
     Vector<RescueSignal> Candidates;
@@ -255,7 +290,7 @@ struct RescueWindow
 // Outdoors every 4096-unit square is its own cell. The distance checks limit the pair there.
 bool SamePlace(const CellIdComponent& cell, const RescueWindow& window) noexcept
 {
-    return cell.WorldSpaceId == window.Space && (window.Space || cell.Cell == window.Cell);
+    return cell.WorldSpaceId == window.Space && (window.Space || (cell.Cell == window.Cell && cell.House == window.House));
 }
 
 void TellRescue(Player* recipient, const RescueSignal& data, RescueAction action) noexcept
@@ -378,6 +413,7 @@ void PlayerService::OnRescue(const PacketEvent<RequestRescue>& acMessage) noexce
             data.HelperActor || data.HelperEpoch || data.HelperMembership || data.Consent || data.Deadline)
             return;
         window.Cell = target->GetCellComponent().Cell;
+        window.House = target->GetCellComponent().House;
         window.Space = target->GetCellComponent().WorldSpaceId;
         window.ChangedAt = target->GetCellChangedAt();
         if (!RescueMember(m_world, target, data.Actor, data.Epoch, data.Membership, window, now, Vital::Down))

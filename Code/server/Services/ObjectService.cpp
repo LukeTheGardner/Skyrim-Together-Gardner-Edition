@@ -151,7 +151,9 @@ void ObjectService::OnAssignObjectsRequest(const PacketEvent<AssignObjectsReques
 
     for (const ObjectData& object : acMessage.Packet.Objects)
     {
-        const CellIdComponent location(object.CellId, object.WorldSpaceId, object.CurrentCoords);
+        CellIdComponent location(object.CellId, object.WorldSpaceId, object.CurrentCoords);
+        if (const auto& here = acMessage.pPlayer->GetCellComponent(); here.Cell == object.CellId)
+            location.House = here.House;
         if (!Gardner::StaticItem(object.Id) || object.Id == GameId(0, 0x14) || !object.CellId ||
             !acMessage.pPlayer->GetCellComponent().IsInRange(location, false))
             continue;
@@ -211,7 +213,7 @@ void ObjectService::OnAssignObjectsRequest(const PacketEvent<AssignObjectsReques
             auto& objectComponent = m_world.emplace<ObjectComponent>(cEntity, acMessage.pPlayer);
             objectComponent.IsContainer = object.IsContainer;
 
-            m_world.emplace<CellIdComponent>(cEntity, object.CellId, object.WorldSpaceId, object.CurrentCoords);
+            m_world.emplace<CellIdComponent>(cEntity, location);
             auto& inventoryComp = m_world.emplace<InventoryComponent>(cEntity);
             if (object.IsContainer && InventoryService::ShareCommonLoot())
                 bindRoll(object, objectComponent, inventoryComp.Content);
@@ -237,6 +239,16 @@ void ObjectService::OnAssignObjectsRequest(const PacketEvent<AssignObjectsReques
         acMessage.pPlayer->Send(response);
 }
 
+namespace
+{
+// Whether somebody is where another player has just used something. The same room in another home is somewhere else.
+bool IsThere(const Player* apPlayer, const Player* apUser, const GameId& acCell) noexcept
+{
+    const auto &here = apPlayer->GetCellComponent(), &there = apUser->GetCellComponent();
+    return here.Cell == acCell && (there.Cell != acCell || here.IsSameRoom(there));
+}
+}
+
 void ObjectService::OnActivate(const PacketEvent<ActivateRequest>& acMessage) const noexcept
 {
     // Only the game that simulates an actor knows what they used. Which objects may move elsewhere is up to the games.
@@ -253,7 +265,7 @@ void ObjectService::OnActivate(const PacketEvent<ActivateRequest>& acMessage) co
     for (auto pPlayer : m_world.GetPlayerManager())
     {
         if (pPlayer != acMessage.pPlayer && pPlayer->GetRealm() == acMessage.pPlayer->GetRealm() &&
-            pPlayer->GetCellComponent().Cell == acMessage.Packet.CellId)
+            IsThere(pPlayer, acMessage.pPlayer, acMessage.Packet.CellId))
         {
             pPlayer->Send(notifyActivate);
         }
@@ -269,7 +281,7 @@ void ObjectService::OnWay(const PacketEvent<ActivateRequest>& acMessage) const n
     {
         // Outdoors a gate can stand in the next cell.
         const auto &here = apPlayer->GetCellComponent(), &there = pSender->GetCellComponent();
-        return here.Cell == request.CellId || (!here.IsInInteriorCell() && here.WorldSpaceId == there.WorldSpaceId);
+        return IsThere(apPlayer, pSender, request.CellId) || (!here.IsInInteriorCell() && here.WorldSpaceId == there.WorldSpaceId);
     };
     if (!Gardner::ValidWaySign(request.PreActivationOpenState) || !Gardner::StaticItem(request.Id) || !reaches(pSender))
         return;
@@ -317,7 +329,7 @@ void ObjectService::OnLockChange(const PacketEvent<LockChangeRequest>& acMessage
         if (pPlayer == acMessage.pPlayer || pPlayer->GetRealm() != acMessage.pPlayer->GetRealm())
             continue;
 
-        if (pPlayer->GetCellComponent().Cell == acMessage.Packet.CellId)
+        if (IsThere(pPlayer, acMessage.pPlayer, acMessage.Packet.CellId))
             pPlayer->Send(notifyLockChange);
     }
 }

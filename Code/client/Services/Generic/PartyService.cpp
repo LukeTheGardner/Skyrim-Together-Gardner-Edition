@@ -1,4 +1,7 @@
 #include <Services/PartyService.h>
+#include <Services/MissionService.h>
+#include <Services/StepService.h>
+#include <World.h>
 
 #include <Services/TransportService.h>
 
@@ -157,6 +160,9 @@ void PartyService::OnPartyInfo(const NotifyPartyInfo& acPartyInfo) noexcept
         const bool changed = std::exchange(m_isLeader, acPartyInfo.IsLeader) != acPartyInfo.IsLeader;
         m_leaderPlayerId = acPartyInfo.LeaderPlayerId;
         m_partyMembers = acPartyInfo.PlayerIds;
+        const std::span<const uint32_t> members{m_partyMembers.data(), m_partyMembers.size()};
+        m_world.ctx().at<MissionService>().Roster(members);
+        m_world.ctx().at<StepService>().Roster(members);
         if (!CanReceiveInvite())
             m_invitations.clear();
         spdlog::info("Party roster members {} leader {}", m_partyMembers.size(), m_isLeader);

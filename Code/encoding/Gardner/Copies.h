@@ -41,6 +41,36 @@ inline bool SwitchesItselfOff(uint32_t aRecord) noexcept
     return aRecord == 0x403BD91 || aRecord == 0x2002B58 || aRecord == 0xFD826 || aRecord == 0xFD8AA;
 }
 
+// People whom a quest makes to walk, stand or fight at a player's side. Each save has its own ones, and no other quest makes anybody from
+// these records. Some are put there by a script, which gives them their part a moment later. That is how the fallen are replaced.
+struct Companion
+{
+    uint32_t Record;
+    bool Scripted;
+};
+inline constexpr Companion Squads[] = {
+    {0x1BC96, true}, {0x1BC9C, true},   // whoever replaces a fallen soldier in Korvanjund
+    {0x46EFC, true}, {0x46EFD, true},   // the guards at the trap for Odahviing
+    {0x54A7A, true}, {0x54A7D, true},   // the crowd after the last battle of the civil war
+    {0x6CD5A, false},                   // Salma in Ironbind Barrow. Beem-Ja is none, the party fights him together
+    {0xA27CC, true}, {0xA4A3B, true},   // the guards at the western watchtower
+    {0xABEDE, true}, {0xABEE1, true},   // Korvanjund
+    {0xB799D, false},                   // the survivor of the watchtower
+    {0xC4409, false}, {0xC440A, false}, // Geirlund and Vidrald at Northwatch Keep
+    {0x101996, true}, {0x101997, true}, // the watchtower
+    {0x10D4B2, true}, {0x10D4B3, true}, {0x10D4B4, true}, {0x10D4B5, true}, // the prisoners whom the civil war frees from a fort
+    {0x10D4B6, true}, {0x10D4B7, true}, {0x10D4B8, true}, {0x10D4B9, true},
+    {0x2019820, false},                 // the troll on the way to Castle Volkihar
+    {0x401F189, false},                 // Bilgemuck
+};
+
+inline const Companion* FindSquad(uint32_t aRecord) noexcept
+{
+    const auto it = std::lower_bound(std::begin(Squads), std::end(Squads), aRecord,
+                                     [](const Companion& acEntry, uint32_t aId) { return acEntry.Record < aId; });
+    return it != std::end(Squads) && it->Record == aRecord ? it : nullptr;
+}
+
 // Whether somebody made by a partner's quest can have the name and the temper of the quest's record here and the body that a list has
 // given them. If that record has a script that would change this save, the body alone has to do.
 inline bool LendsBody(uint32_t aMadeFrom, uint32_t aPick) noexcept

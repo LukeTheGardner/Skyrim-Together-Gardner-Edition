@@ -104,6 +104,27 @@ struct Hold
     uint16_t Count;
 };
 
+// What the packages of somebody who is held that way ask for, in the game's own order. The first one whose checks hold is the one.
+// Somebody whom a quest holds and who has nothing here is needed for more than to be there.
+struct Task
+{
+    uint32_t Quest;
+    uint16_t Alias;
+    uint16_t First; // position and number of the checks
+    uint16_t Count;
+    bool Copy;      // whoever only sees a partner's one follow this package misses nothing
+    bool Skips;     // the game leaves it out at some hours or after one use a day, and goes on to the next one
+    uint16_t Step;  // the step at the end of the walk, or zero. Whoever hasn't taken it needs their own one to arrive.
+    uint16_t Others[4]; // further roles that have to be the same one in both saves, each plus one, or zero
+};
+
+// A role of somebody whom another quest holds. Nothing can be read about it, except whether this save has it.
+struct Aside
+{
+    uint32_t Quest;
+    uint16_t Alias;
+};
+
 // Somebody whose own record sends them to the player for as long as the checks hold
 struct Greeting
 {
@@ -200,6 +221,7 @@ struct Mark
     uint32_t Quest;
     uint16_t Stage;
     bool Chosen;
+    bool Gate{}; // An invisible box on the way in takes it, and what follows begins there. No words lead past it. See Tools/entry_gates.py.
 };
 
 // The code of a step can complete an earlier stage, itself or through another quest. Whoever takes the step gets it as well, as if
@@ -283,14 +305,14 @@ struct Theirs
 
 // Whether a companion had completed something on the way to a stage that this player would jump over. A different answer is
 // no lack, and neither is what lies behind the point from which a line can be said, what comes with the stage, what can come after it
-// just as well, or one of several stages if the line is content with another one.
+// just as well, or one of several stages if the line is content with another one. A gate always counts, wherever a line can be said from.
 [[nodiscard]] constexpr bool Lacks(uint16_t aStage, uint16_t aFrom, std::span<const Check> acLine, const Known& acKnown, const Theirs& acTheirs,
                                    std::span<const uint16_t> acMine) noexcept
 {
     return std::any_of(acKnown.Marks.begin(), acKnown.Marks.end(),
                        [&](const Mark& acMark)
                        {
-                           const bool between = acMark.Stage > aFrom && acMark.Stage < aStage;
+                           const bool between = (acMark.Stage > aFrom || acMark.Gate) && acMark.Stage < aStage;
                            const bool theirs = Has(acTheirs.Before, acMark.Stage) || (between && Has(acTheirs.Since, acMark.Stage));
                            return !acMark.Chosen && theirs && (between || !aFrom) && !Has(acMine, acMark.Stage) &&
                                   !ComesWith(acKnown.Brings, aStage, acMark.Stage) && !IsBeside(acKnown.Besides, aStage, acMark.Stage) && !HasAnother(acLine, acMark, acMine);

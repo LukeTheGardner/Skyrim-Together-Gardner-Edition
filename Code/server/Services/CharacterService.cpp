@@ -107,6 +107,7 @@ void CharacterService::Serialize(World& aRegistry, entt::entity aEntity, Charact
     apSpawnRequest->IsWeaponDrawn = characterComponent.IsWeaponDrawn();
     // A raised body has a master as well. Without one it would still be an enemy to everybody in the other games.
     apSpawnRequest->IsPlayerSummon = characterComponent.IsThrall();
+    apSpawnRequest->IsDragon = characterComponent.IsDragon();
     apSpawnRequest->PlayerId = characterComponent.PlayerId;
 
     const auto* pOwnerComponent = aRegistry.try_get<OwnerComponent>(aEntity);
@@ -431,7 +432,7 @@ void CharacterService::OnCharacterInteriorCellChange(const CharacterInteriorCell
         if (acEvent.Owner == pPlayer)
             continue;
 
-        if (acEvent.NewCell == pPlayer->GetCellComponent().Cell)
+        if (acEvent.Owner->GetCellComponent().IsInRange(pPlayer->GetCellComponent(), false))
             pPlayer->Send(spawnMessage);
         else
             pPlayer->Send(removeMessage);
@@ -468,9 +469,18 @@ void CharacterService::OnAssignCharacterRequest(const PacketEvent<AssignCharacte
         }
     }
 
+    // Each game had its own one, for example in a scene, and this player's has just fallen. So has the party's: whoever still has them
+    // alive finds out as soon as their own scene is over. The body asks again and again, but it is only one death.
+    if (auto& falls = m_world.GetRealmService().Remember(acMessage.pPlayer->GetRealm()).Falls;
+        !isCustom && message.Apart && message.CurrentActorData.IsDead && !message.IsMount && !message.IsPlayerSummon && falls.IsNews(refId, GameServer::Get()->GetTick(), acMessage.pPlayer->GetId()))
+    {
+        spdlog::info("Actor {:X}:{:X}, whom player {:X} had to themselves, has fallen", refId.ModId, refId.BaseId, acMessage.pPlayer->GetId());
+        falls.Record(refId, acMessage.pPlayer->GetId(), GameServer::Get()->GetTick(), m_world.GetRealmService().MembersOf(acMessage.pPlayer->GetRealm()));
+    }
+
     // Whose blow it was, if the party has just killed whom this player's quest wants dead
     const auto striker = !isCustom && !message.CurrentActorData.IsDead && !message.Returned && message.Outlasts == Gardner::Outlasts::FallsToo ?
-        m_world.GetRealmService().Remember(acMessage.pPlayer->GetRealm()).Falls.Find(refId, GameServer::Get()->GetTick()) : std::nullopt;
+        m_world.GetRealmService().Remember(acMessage.pPlayer->GetRealm()).Falls.Find(refId, GameServer::Get()->GetTick(), acMessage.pPlayer->GetUsername(), message.HeldFor) : std::nullopt;
 
     if (isCustom && !isPlayer && refId.BaseId && refId.BaseId <= 0x00FFFFFFu && message.CellId &&
         acMessage.pPlayer->GetCharacter() && !message.IsPlayerSummon && !message.IsMount && !message.IsDragon &&
@@ -561,12 +571,17 @@ void CharacterService::OnAssignCharacterRequest(const PacketEvent<AssignCharacte
             const bool isOwner = ownerComponent.GetOwner() == acMessage.pPlayer;
             const auto need = compatible && !message.CurrentActorData.IsDead ? message.Need : Gardner::Need::None;
             const auto ownerNeed = OwnerNeed(*itor);
-            const auto outcome = isOwner ? Gardner::Outcome::Stay : Gardner::Settle(ownerNeed, need);
+            // The owner's game stands still in the middle of a scene. Nobody can carry on with that one, see RelieveSilentOwners.
+            const auto* pOwner = ownerComponent.GetOwner();
+            const auto ownerErrand = OwnerErrand(*itor);
+            const bool stuck = ownerErrand.Own && pOwner && pOwner->GetMotion().Silent(GameServer::Get()->GetTick());
+            const auto outcome = isOwner ? Gardner::Outcome::Stay : Gardner::Settle(ownerNeed, stuck ? Gardner::Errand{} : ownerErrand, need, message.Errand);
 
             // A partner's game has this NPC somewhere else, for example on a quest or as a companion, or it needs them just
             // as much. Moving the one that stands here would tear it out of this player's save. It stays private for now.
             const auto& there = view.get<CellIdComponent>(*itor);
-            const CellIdComponent here{message.CellId, message.WorldSpaceId, GridCellCoords::CalculateGridCellCoords(message.Position)};
+            CellIdComponent here{message.CellId, message.WorldSpaceId, GridCellCoords::CalculateGridCellCoords(message.Position)};
+            here.House = acMessage.pPlayer->GetCellComponent().HouseIn(message.CellId);
             // A dungeon has only one of everybody, and animals roam.
             const bool within = here.IsInRange(there, characterComponent.IsDragon()) ||
                               acMessage.pPlayer->GetCellComponent().IsInRange(there, characterComponent.IsDragon()) ||
@@ -575,8 +590,9 @@ void CharacterService::OnAssignCharacterRequest(const PacketEvent<AssignCharacte
             const glm::vec3 between = view.get<MovementComponent>(*itor).Position - message.Position;
             // A raised body follows its own player, wherever they go. It is never the one from another save, alive or raised as well.
             const bool spell = compatible && !message.CurrentActorData.IsDead && (message.IsPlayerSummon || characterComponent.IsThrall());
-            // This player's quest wants them dead as well, and a partner has seen to it. Theirs comes to lie where the body lies.
-            const bool falls = !isOwner && striker && (characterComponent.IsDead() || characterComponent.IsThrall());
+            // This player's quest wants them dead as well, and a partner has seen to it. Theirs comes to lie where the body lies. If it
+            // has been raised, or somebody who still needs the enemy has brought a living one, theirs falls where it stands.
+            const bool falls = !isOwner && striker;
             if (falls && (!within || !characterComponent.IsDead()))
                 return FallAsWell(acMessage, *striker);
             const char* pReason = !within ? "the shared one is somewhere else" :
@@ -585,7 +601,7 @@ void CharacterService::OnAssignCharacterRequest(const PacketEvent<AssignCharacte
                                   falls ? nullptr :
                                   // Two quests had one each, and this player's has just fallen. The partner's shows up once that quest is done with them.
                                   message.Apart && message.CurrentActorData.IsDead ? (ownerNeed == Gardner::Need::Story ? "a partner's quest goes on with them" : nullptr) :
-                                  message.Apart && !Gardner::MayMeet(ownerNeed, need, glm::dot(between, between)) ? "the two are not close enough" : nullptr;
+                                  (message.Apart || (message.Settled && !isOwner && ownerNeed == Gardner::Need::Story && need == ownerNeed)) && !Gardner::MayMeet(ownerNeed, need, glm::dot(between, between)) ? "the two are not close enough" : nullptr;
 
             // The party has killed this enemy, and a partner has raised the body. For everybody who comes by here it still lies
             // where it fell, wherever the raised one is. A place that the game has filled again since then is another matter. If the
@@ -649,6 +665,26 @@ void CharacterService::OnAssignCharacterRequest(const PacketEvent<AssignCharacte
                 return;
             }
 
+            // Two games had their own one, and this player's has fallen first. The partner fights the shared one by now, whoever runs it, and
+            // both quests want the same death. The body takes the place of the living one, and the partner's game asks at once what has
+            // become of theirs. It alone decides whether they fall there as well.
+            const auto hears = [&]
+            {
+                const auto& falls = m_world.GetRealmService().Remember(acMessage.pPlayer->GetRealm()).Falls;
+                for (Player* pPartner : m_world.GetPlayerManager())
+                    if (pPartner != acMessage.pPlayer && ownerComponent.NeedOf(pPartner->GetId()) == Gardner::Need::Fight && falls.Find(refId, GameServer::Get()->GetTick(), pPartner->GetUsername()))
+                        return true;
+                return false;
+            };
+            if (!pReason && !isOwner && message.Apart && message.CurrentActorData.IsDead && !characterComponent.IsDead() &&
+                !characterComponent.IsThrall() && !message.IsMount && !message.IsPlayerSummon && ownerNeed <= Gardner::Need::Fight && hears())
+            {
+                spdlog::info("Actor {:X}:{:X} has fallen for player {:X}, those on the same quest hear of it", refId.ModId, refId.BaseId, acMessage.pPlayer->GetId());
+                m_world.GetDispatcher().trigger(CharacterRemoveEvent(World::ToInteger(*itor)));
+                CreateCharacter(acMessage);
+                return;
+            }
+
             // Somebody who lives in this player's save lies dead in a partner's. From now on everybody sees the living one. Whoever
             // has the body keeps it, and their game shows a double beside it. Nobody notes when a dragon has died, so it may be fresh.
             if (!isOwner && characterComponent.IsDead() && !message.CurrentActorData.IsDead && !message.IsMount && !message.IsPlayerSummon &&
@@ -672,7 +708,9 @@ void CharacterService::OnAssignCharacterRequest(const PacketEvent<AssignCharacte
             }
             if (pReason && !isOwner)
             {
-                spdlog::info("Left actor {:X}:{:X} private for player {:X}, {}", refId.ModId, refId.BaseId, acMessage.pPlayer->GetId(), pReason);
+                // Their game asks again every few seconds.
+                if (ownerComponent.IsNews(acMessage.pPlayer->GetId(), pReason))
+                    spdlog::info("Left actor {:X}:{:X} private for player {:X}, {}", refId.ModId, refId.BaseId, acMessage.pPlayer->GetId(), pReason);
                 AssignCharacterResponse apart{};
                 apart.Cookie = message.Cookie;
                 apart.Position = glm::vec3(0.f);
@@ -683,7 +721,7 @@ void CharacterService::OnAssignCharacterRequest(const PacketEvent<AssignCharacte
                 return;
             }
 
-            ownerComponent.SetNeed(acMessage.pPlayer->GetId(), need, GameServer::Get()->GetTick());
+            ownerComponent.SetNeed(acMessage.pPlayer->GetId(), need, GameServer::Get()->GetTick(), false, message.Errand);
             // Their game only has the body and is about to ask for a double. It can't run the living one meanwhile.
             if (!isOwner && message.CurrentActorData.IsDead && !characterComponent.IsDead())
                 ownerComponent.SetWithout(acMessage.pPlayer->GetId(), GameServer::Get()->GetTick());
@@ -816,6 +854,7 @@ void CharacterService::OnOwnershipTransferRequest(const PacketEvent<RequestOwner
     if (message.Reason == OwnershipReleaseReason::Relinquish && !lies && (message.WorldSpaceId || message.CellId))
     {
         auto& cellIdComponent = view.get<CellIdComponent>(*it);
+        cellIdComponent.House = acMessage.pPlayer->GetCellComponent().HouseIn(message.CellId, before);
         cellIdComponent.WorldSpaceId = message.WorldSpaceId;
         cellIdComponent.Cell = message.CellId;
         cellIdComponent.CenterCoords = GridCellCoords::CalculateGridCellCoords(message.Position);
@@ -1104,7 +1143,8 @@ void CharacterService::OnReferencesMoveRequest(const PacketEvent<ClientReference
         if (characterComponent.IsDead() && !characterComponent.IsPlayer())
             continue;
         const auto previous = cellIdComponent;
-        const bool sameSpace = cellIdComponent.Cell == movement.CellId && cellIdComponent.WorldSpaceId == movement.WorldSpaceId;
+        const uint32_t house = acMessage.pPlayer->GetCellComponent().HouseIn(movement.CellId, cellIdComponent);
+        const bool sameSpace = cellIdComponent.Cell == movement.CellId && cellIdComponent.WorldSpaceId == movement.WorldSpaceId && cellIdComponent.House == house;
         const uint64_t last = movementComponent.SampleEpoch == movement.OwnershipEpoch ? movementComponent.Tick : 0;
         const auto sample = Gardner::ClassifySample(now, message.Tick, last, sameSpace);
         if (sample == Gardner::Sample::Drop)
@@ -1124,6 +1164,7 @@ void CharacterService::OnReferencesMoveRequest(const PacketEvent<ClientReference
             acMessage.pPlayer->GetMotion().See(message.Tick, message.Paused, now);
 
             cellIdComponent.Cell = movement.CellId;
+            cellIdComponent.House = house;
             cellIdComponent.WorldSpaceId = movement.WorldSpaceId;
             cellIdComponent.CenterCoords = GridCellCoords::CalculateGridCellCoords(movement.Position.x, movement.Position.y);
         }
@@ -1151,9 +1192,12 @@ void CharacterService::OnReferencesMoveRequest(const PacketEvent<ClientReference
                 }
             }
             // For a walking NPC the observer can remain still through the entire crossing.
+            // A dragon is in sight from further away than the observer's game has land. It loses the body there, so it is announced
+            // once more as soon as it comes back over land that has room for one.
+            const bool lands = characterComponent.IsDragon() && observer.IsInRange(cellIdComponent, false) && !observer.IsInRange(previous, false);
             if (sample == Gardner::Sample::Current && !characterComponent.IsPlayer() &&
                 (!sameSpace || (cellIdComponent.WorldSpaceId && previous.CenterCoords != cellIdComponent.CenterCoords)) &&
-                visible != observer.IsInRange(previous, characterComponent.IsDragon()))
+                (lands || visible != observer.IsInRange(previous, characterComponent.IsDragon())))
             {
                 if (visible)
                     Announce(pPlayer, entity);
@@ -1652,7 +1696,7 @@ void CharacterService::CreateCharacter(const PacketEvent<AssignCharacterRequest>
     auto* const pServer = GameServer::Get();
 
     auto& owner = m_world.emplace<OwnerComponent>(cEntity, acMessage.pPlayer);
-    owner.SetNeed(acMessage.pPlayer->GetId(), message.CurrentActorData.IsDead ? Gardner::Need::None : message.Need, GameServer::Get()->GetTick());
+    owner.SetNeed(acMessage.pPlayer->GetId(), message.CurrentActorData.IsDead ? Gardner::Need::None : message.Need, GameServer::Get()->GetTick(), false, message.Errand);
     owner.OldFight = message.OldFight;
     if (isTemporary)
         owner.Maker = acMessage.pPlayer->GetId();
@@ -1666,6 +1710,7 @@ void CharacterService::CreateCharacter(const PacketEvent<AssignCharacterRequest>
         m_world.emplace<EncounterOrigin>(cEntity, EncounterOrigin{gameId.BaseId, *acMessage.pPlayer->GetCharacter(), acMessage.pPlayer->GetUsername()});
 
     auto& cellIdComponent = m_world.emplace<CellIdComponent>(cEntity, message.CellId);
+    cellIdComponent.House = acMessage.pPlayer->GetCellComponent().HouseIn(message.CellId);
     if (message.WorldSpaceId != GameId{})
     {
         cellIdComponent.WorldSpaceId = message.WorldSpaceId;
@@ -1761,13 +1806,14 @@ void CharacterService::CreateCharacter(const PacketEvent<AssignCharacterRequest>
     // The body is remembered, and others may have searched it after this player had left.
     if (message.CurrentActorData.IsDead)
         response.Taken = m_world.get<InventoryComponent>(cEntity).Takes.Missed(message.CurrentActorData.InitialInventory, response.CurrentInventory, acMessage.pPlayer->GetUsername());
-    // Everybody has left the body of a kill. Theirs falls as soon as it is an enemy, which may be at once. Whoever has struck the blow and
-    // finds them alive has loaded an earlier save, and gets their fight again.
+    // Everybody has left the body of a kill. Theirs falls as soon as it is an enemy, which may be at once. If whoever has struck the
+    // blow finds them alive without a new connection, their own game has brought them back. After a load they count like everybody else.
     else if (const auto striker = isCustom || aOwnOne || message.Returned || characterComponent.IsDead() ? std::nullopt :
-                                  m_world.GetRealmService().Remember(acMessage.pPlayer->GetRealm()).Falls.Find(gameId, pServer->GetTick()); striker && *striker != acMessage.pPlayer->GetId())
+                                  m_world.GetRealmService().Remember(acMessage.pPlayer->GetRealm()).Falls.Find(gameId, pServer->GetTick(), acMessage.pPlayer->GetUsername(), message.HeldFor); striker && *striker != acMessage.pPlayer->GetId())
     {
         response.Fell = true;
         response.KillerPlayerId = *striker;
+        m_world.get<OwnerComponent>(cEntity).Fell = {acMessage.pPlayer->GetId(), *striker, pServer->GetTick() + Gardner::kLateFall + 10000};
     }
 
     pServer->Send(acMessage.pPlayer->GetConnectionId(), response);
@@ -2012,6 +2058,13 @@ Gardner::Need CharacterService::OwnerNeed(const entt::entity aEntity) const noex
     return OwnerFighting(aEntity) ? Gardner::Need::Fight : Gardner::Need::None;
 }
 
+// What the owner's quest wants of this NPC. An arrest is nobody else's.
+Gardner::Errand CharacterService::OwnerErrand(const entt::entity aEntity) const noexcept
+{
+    const auto& owner = m_world.get<OwnerComponent>(aEntity);
+    return owner.GetOwner() ? owner.ErrandOf(owner.GetOwner()->GetId()) : Gardner::Errand{};
+}
+
 // The player whom an NPC attacks. An attack on somebody who stays with that player's game anyway counts as well: a companion,
 // a summoned creature, or somebody whom a quest needs.
 Player* CharacterService::Attacked(const entt::entity aEntity) const noexcept
@@ -2041,6 +2094,8 @@ void CharacterService::OnNpcNeeds(const PacketEvent<RequestNpcNeeds>& acMessage)
         const bool counts = it != needs.end() && !view.get<CharacterComponent>(entity).IsPlayer() && m_world.Shares(pPlayer, entity) &&
                             !owner.ShowsStandIn(pPlayer->GetId());
         const auto need = counts ? it->second : Gardner::Need::None;
+        const auto what = counts ? acMessage.Packet.Errands.find(World::ToInteger(entity)) : acMessage.Packet.Errands.end();
+        const auto errand = what != acMessage.Packet.Errands.end() ? what->second : Gardner::Errand{};
         const auto attack = attacks.find(World::ToInteger(entity));
         const auto victim = owner.GetOwner() == pPlayer ? attack : attacks.end();
         const bool turned = victim != attacks.end() && owner.Victim != victim->second;
@@ -2062,9 +2117,9 @@ void CharacterService::OnNpcNeeds(const PacketEvent<RequestNpcNeeds>& acMessage)
             continue;
         if (owner.GetOwner() == pPlayer)
             SetAlong(entity, acMessage.Packet.Along.contains(World::ToInteger(entity)));
-        if (owner.NeedOf(pPlayer->GetId()) != need || turned)
+        if (owner.NeedOf(pPlayer->GetId()) != need || (need == Gardner::Need::Story && owner.ErrandOf(pPlayer->GetId()) != errand) || turned)
             changed.push_back(entity);
-        owner.SetNeed(pPlayer->GetId(), need, 0, hunted);
+        owner.SetNeed(pPlayer->GetId(), need, 0, hunted, errand);
     }
     for (const auto entity : changed)
         SettleNeeds(entity);
@@ -2079,7 +2134,7 @@ void CharacterService::SettleNeeds(const entt::entity aEntity) const noexcept
     auto needs = owner.Needs;
     const uint64_t now = GameServer::Get()->GetTick();
     std::stable_sort(needs.begin(), needs.end(), [](const auto& acLeft, const auto& acRight) { return acLeft.Kind > acRight.Kind; });
-    for (const auto& [id, need, asked, hunted, since] : needs)
+    for (const auto& [id, need, asked, hunted, since, errand, differed] : needs)
     {
         Player* const pPlayer = m_world.GetPlayerManager().GetById(id);
         if (!pPlayer)
@@ -2089,7 +2144,11 @@ void CharacterService::SettleNeeds(const entt::entity aEntity) const noexcept
         }
         // In a loading screen or an open map the NPC would stand still for everybody. The need waits until then.
         if (pPlayer == owner.GetOwner() || pPlayer->GetMotion().Paused || pPlayer->GetMotion().Silent(now))
+        {
+            // Their quests catch up only after that.
+            owner.DiffersSince(id, false, now);
             continue;
+        }
         const auto ownerNeed = OwnerNeed(aEntity);
         // The owner is an enemy as well or owes a fine, but in that game nothing happens. Whoever has just got the NPC, for
         // whatever reason, has a moment to tell about a fight, or the others could take it from each other again and again.
@@ -2100,7 +2159,14 @@ void CharacterService::SettleNeeds(const entt::entity aEntity) const noexcept
         const bool dragon = m_world.get<CharacterComponent>(aEntity).IsDragon();
         const bool away = GameServer::Get()->SeparatesWorlds() && !pPlayer->GetCellComponent().IsInRange(m_world.get<CellIdComponent>(aEntity), dragon);
         const bool left = owner.AwayFrom(id, away, now) >= 2000;
-        const auto outcome = left ? Gardner::Outcome::Part : Gardner::Settle(ownerNeed, need, attacked);
+        auto outcome = left ? Gardner::Outcome::Part : Gardner::Settle(ownerNeed, need, attacked);
+        // Two quests on the same step share the person. If they go different ways from here, or the owner's game stands still and nobody
+        // can carry on, it takes a moment until each has its own one.
+        const auto ownerErrand = OwnerErrand(aEntity);
+        const bool stalls = owner.GetOwner() && owner.GetOwner()->GetMotion().Silent(now);
+        const uint64_t differs = owner.DiffersSince(id, stalls || !Gardner::CopyWillDo(ownerErrand, errand), now);
+        if (!left && outcome == Gardner::Outcome::Part && Gardner::MayCatchUp(ownerErrand, errand, differs, now))
+            outcome = Gardner::Outcome::Stay;
         const auto reason = attacked && Gardner::Fights(need) ? OwnershipTransferReason::Attack : OwnershipTransferReason::Need;
         const bool refused = Gardner::RefusalCounts(owner.RefusedAt, now) &&
                              std::find(owner.InvalidOwners.begin(), owner.InvalidOwners.end(), id) != owner.InvalidOwners.end();
@@ -2295,7 +2361,8 @@ void CharacterService::RelieveSilentOwners() const noexcept
             if (!pNext || pNext == pOwner || !pNext->GetCharacter() || !pNext->GetMotion().Playing(now) ||
                 !m_world.Shares(pNext, entity) || owner.ShowsStandIn(pNext->GetId()) || owner.GoesWithout(pNext->GetId(), now) ||
                 !pNext->GetCellComponent().IsInRange(view.get<CellIdComponent>(entity), actor.IsDragon()) ||
-                !(hunted || Gardner::CarriesOn(need, owner.NeedOf(pNext->GetId()), wild, Gardner::GuardMember(actor.FactionsContent))) ||
+                !(hunted || Gardner::CarriesOn(need, owner.NeedOf(pNext->GetId()), wild, Gardner::GuardMember(actor.FactionsContent)) ||
+                  (need == Gardner::Need::Story && owner.NeedOf(pNext->GetId()) == need && Gardner::CopyWillDo(owner.ErrandOf(pNext->GetId()), OwnerErrand(entity)))) ||
                 (refused && std::find(owner.InvalidOwners.begin(), owner.InvalidOwners.end(), pNext->GetId()) != owner.InvalidOwners.end()))
                 continue;
             if (const float distance = Distance(pNext, entity); !nearest.pNext || (hunted == nearest.Hunted ? distance < nearest.Distance : hunted))
@@ -2309,6 +2376,7 @@ void CharacterService::RelieveSilentOwners() const noexcept
     if (grants.size() > 8)
         grants.resize(8);
     // A client that has not loaded this actor declines and is asked again a little later.
+    std::map<std::pair<uint32_t, uint32_t>, std::string> passed;
     for (const auto& grant : grants)
     {
         auto& owner = m_world.get<OwnerComponent>(grant.Entity);
@@ -2323,9 +2391,11 @@ void CharacterService::RelieveSilentOwners() const noexcept
             owner.TakenEpoch = epoch;
         }
         owner.TakenAt = now;
-        spdlog::info("Player {:X} carries on with actor {:X} while its owner's game stands still", grant.pNext->GetId(), World::ToInteger(grant.Entity));
+        passed[{grant.pNext->GetId(), player}] += std::format(" {:X}", World::ToInteger(grant.Entity));
         PassOn(grant.Entity, blow);
     }
+    for (const auto& [players, actors] : passed)
+        spdlog::info("Player {:X} carries on while the game of player {:X} stands still, actors{}", players.first, players.second, actors);
 }
 
 // The blow that emptied the health of this one, if nothing came from its owner's game any more that could have confirmed the death.
@@ -2412,6 +2482,8 @@ bool CharacterService::TransferOwnership(Player* apPlayer, const entt::entity aE
     EndAlong(aEntity); // with the old owner
     ownerComponent.SetOwner(apPlayer);
     ownerComponent.OwnershipEpoch = newEpoch;
+    // DiffersAt stays for everybody whose quest goes another way than the new owner's as well. Two partners who take turns would keep them
+    // waiting for good. SettleAllNeeds ends it for the others.
     ownerComponent.AskedToSee = 0;
     ownerComponent.Victim.reset();
     ownerComponent.Facing = 0;

@@ -21,6 +21,24 @@ bool RealmService::Inhabited(const Gardner::Realm aRealm, const Player* apExcept
     return false;
 }
 
+// Every load ends the connection. The party keeps a place for whoever is on the way back.
+std::vector<std::string> RealmService::MembersOf(const Gardner::Realm aRealm) const noexcept
+{
+    std::vector<std::string> names;
+    for (Player* pPlayer : m_world.GetPlayerManager())
+    {
+        if (pPlayer->GetRealm() != aRealm)
+            continue;
+        names.emplace_back(pPlayer->GetUsername().c_str());
+        const auto party = pPlayer->GetParty().JoinedPartyId;
+        const auto* pParty = party ? m_world.GetPartyService().GetById(*party) : nullptr;
+        if (pParty && pParty->LeaderPlayerId == pPlayer->GetId())
+            for (const auto& place : pParty->Places)
+                names.push_back(place.Name);
+    }
+    return names;
+}
+
 void RealmService::OnPlayerJoin(const PlayerJoinEvent& acEvent) noexcept
 {
     Settle(acEvent.pPlayer);

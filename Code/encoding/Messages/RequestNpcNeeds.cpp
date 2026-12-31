@@ -8,6 +8,13 @@ void RequestNpcNeeds::SerializeRaw(TiltedPhoques::Buffer::Writer& aWriter) const
         Serialization::WriteVarInt(aWriter, id);
         aWriter.WriteBits(static_cast<uint8_t>(need), 3);
     }
+    Serialization::WriteVarInt(aWriter, Errands.size());
+    for (const auto& [id, errand] : Errands)
+    {
+        Serialization::WriteVarInt(aWriter, id);
+        Serialization::WriteVarInt(aWriter, errand.Task);
+        Serialization::WriteBool(aWriter, errand.Own);
+    }
     Serialization::WriteVarInt(aWriter, Attacks.size());
     for (const auto& [id, victim] : Attacks)
     {
@@ -34,6 +41,13 @@ void RequestNpcNeeds::DeserializeRaw(TiltedPhoques::Buffer::Reader& aReader) noe
     {
         const auto id = static_cast<uint32_t>(Serialization::ReadVarInt(aReader));
         Needs[id] = Gardner::ReadNeed(aReader);
+    }
+    const uint64_t errands = std::min<uint64_t>(Serialization::ReadVarInt(aReader), 1024);
+    for (uint64_t i = 0; i < errands; ++i)
+    {
+        auto& errand = Errands[static_cast<uint32_t>(Serialization::ReadVarInt(aReader))];
+        errand.Task = static_cast<uint32_t>(Serialization::ReadVarInt(aReader));
+        errand.Own = Serialization::ReadBool(aReader);
     }
     const uint64_t attacks = std::min<uint64_t>(Serialization::ReadVarInt(aReader), 1024);
     for (uint64_t i = 0; i < attacks; ++i)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <include/internal/cef_ptr.h>
+#include <Gardner/Gate.h>
 #include <Gardner/Travel.h>
 
 namespace TiltedPhoques
@@ -13,6 +14,7 @@ struct D3D11RenderProvider;
 struct FormIdComponent;
 struct World;
 struct Actor;
+struct PlayerCharacter;
 struct UpdateEvent;
 struct ConnectedEvent;
 struct DisconnectedEvent;
@@ -62,7 +64,8 @@ struct OverlayService
     OverlayApp* GetOverlayApp() const noexcept { return m_pOverlay.get(); }
 
     void SendSystemMessage(const std::string& acMessage);
-    void RequestTeleport(uint32_t aTarget) noexcept;
+    // Whoever stands in front of the friend's door (aAtTheDoor) or in the same house has no way to pay for.
+    void RequestTeleport(uint32_t aTarget, bool aAtTheDoor = false) noexcept;
     // On the way to a friend, or waiting for the answer
     [[nodiscard]] bool IsTraveling() const noexcept { return m_travel.Pending || m_travel.Destination; }
 
@@ -88,6 +91,11 @@ protected:
 
 private:
     void WatchTravel() noexcept;
+    void WatchGate() noexcept;
+    [[nodiscard]] String FriendName(uint32_t aPlayer) const noexcept;
+    void NoteArrival() noexcept;
+    void LookForMissed(const PlayerCharacter* apPlayer) noexcept;
+    [[nodiscard]] std::string PartOf(const Gardner::Gate& acGate) const noexcept;
     void RunDebugDataUpdates() noexcept;
     void RunPlayerHealthUpdates() noexcept;
     void RunPartyOptionUpdates() noexcept;
@@ -99,6 +107,15 @@ private:
     TransportService& m_transport;
 
     Gardner::Travel m_travel;
+    uint32_t m_travelTo{}; // the friend
+    String m_friend{}; // Their name at the click. By the arrival they may have lost the connection.
+    uint64_t m_load{};
+    // The box behind an entrance that this player's own quest still waits for. The journey ends at its door.
+    const Gardner::Gate* m_pGate{};
+    Gardner::Entries m_entries{};
+    std::pair<const Gardner::Gate*, Gardner::Travel::Time> m_gateSeen{}; // The log says some seconds later whether the box has done its work.
+    Gardner::Travel::Time m_lookAt{}; // when to look for a box that the last journey has left out
+    bool m_atTheDoor{};
     // What the party menu shows as switched on: the map, shared quest steps
     std::optional<std::array<bool, 3>> m_partyOptions{};
     bool m_active = false;

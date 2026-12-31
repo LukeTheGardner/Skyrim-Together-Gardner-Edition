@@ -152,6 +152,8 @@ Edit the existing entries in `CoopServer\config\STServer.ini`. Running `--genera
 | --- | --- |
 | `[GameServer]` | `uPort=10578`, `uMaxPlayerCount=3`, empty `sPassword=` and `sAdminPassword=` |
 | `[LiveServices]` | `bAnnounceServer=false` |
+| `[Gardner]` | `bSharePartyQuests=true`, `bSeparateWorlds=true` |
+| `[Gameplay]` | `bAutoPartyJoin=false`, `bSyncPlayerHomes=false` |
 
 Host mode has no time limit and ignores `uLabLifetimeSeconds`. If you start the server manually, stop it after playing.
 
@@ -179,3 +181,14 @@ $session.Clear()
 ```
 
 Wait for the host to confirm the server is running. Load each character, open the overlay and choose **Connect**. The native client uses the selected session. Form a party in-game. For a fresh session, close the clients and server first, then use a new key. See [FamilySession.h](Code/encoding/Gardner/FamilySession.h) for the protocol checks.
+
+## Check mission sync with two players
+
+Use disposable saves with the same active quest on both machines. These steps are a manual test plan.
+
+1. Have both players type `/missions watch`, then `/missions`. Wait for fresh comparisons. If the overlay reports that it is waiting, check party membership and quest sharing. The `/queststeps` command toggles ordinary dialogue sharing independently.
+2. For *Dampened Spirits*, have one player take Sabjorn’s job while the other is away. On each PC, run `/missions TG03` before entering the cellar. Compare the reported steps with each journal. Check the meadery key and poison in each inventory separately.
+3. Rejoin the party after a disconnect. Check that an unavailable comparison stays unknown until fresh data arrives. Repeat with the players’ roles reversed.
+4. Use `/missions on` to test eligible catch-up beside the speaker. For *A Blade in the Dark*, use `/missions MQ106` to check the local scene and journal. Verify any reported recovery in the game journal before continuing.
+
+For a bug report, include the commit ID, both Skyrim versions, the quest ID and the observed steps on each PC. Omit invites, addresses, save files and personal paths.

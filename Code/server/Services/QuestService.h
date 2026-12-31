@@ -9,6 +9,10 @@ struct RequestQuestUpdate;
 struct RequestBounty;
 struct RequestQuestStep;
 struct RequestEarlierSteps;
+struct RequestOwnWords;
+struct RequestMissionSync;
+struct RequestMissionRecall;
+namespace Gardner { struct QuestStep; }
 struct RequestBossWound;
 struct UpdateEvent;
 
@@ -30,6 +34,10 @@ private:
     void OnBounty(const PacketEvent<RequestBounty>& acEvent) noexcept;
     void OnQuestStep(const PacketEvent<RequestQuestStep>& acEvent) noexcept;
     void OnEarlierSteps(const PacketEvent<RequestEarlierSteps>& acEvent) noexcept;
+    void OnOwnWords(const PacketEvent<RequestOwnWords>& acEvent) const noexcept;
+    void OnMissionSync(const PacketEvent<RequestMissionSync>& acEvent) noexcept;
+    void RecordStep(Player* apPlayer, const Gardner::QuestStep& acStep) noexcept;
+    void OnMissionRecall(const PacketEvent<RequestMissionRecall>& acEvent) noexcept;
     void OnBossWound(const PacketEvent<RequestBossWound>& acEvent) noexcept;
     void OnUpdate(const UpdateEvent&) noexcept;
     Gardner::Reason Validate(Player* apPlayer, const Gardner::Attempt& acClaim, bool aDead, uint64_t aNow) noexcept;
@@ -39,10 +47,21 @@ private:
 
     World& m_world;
     Gardner::BountyLedger m_ledger;
+    // Only rate and replay counters survive dispatch. Never cache another player's journal.
+    struct Stream
+    {
+        uint64_t Membership{}, Epoch{}, Sequence{}, Observed{}, Window{};
+        uint64_t RecallAt{}, Nonce{};
+        size_t Pages{}, Bytes{};
+    };
+    TiltedPhoques::Map<uint32_t, Stream> m_missions;
     entt::scoped_connection m_legacyConnection;
     entt::scoped_connection m_bountyConnection;
     entt::scoped_connection m_stepConnection;
     entt::scoped_connection m_earlierConnection;
+    entt::scoped_connection m_wordsConnection;
+    entt::scoped_connection m_missionConnection;
+    entt::scoped_connection m_recallConnection;
     entt::scoped_connection m_woundConnection;
     entt::scoped_connection m_updateConnection;
     uint64_t m_nextUpdate{};

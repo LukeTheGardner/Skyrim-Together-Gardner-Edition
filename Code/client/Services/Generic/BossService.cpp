@@ -116,6 +116,6 @@ void BossService::OnBossWound(const NotifyBossWound& acMessage) noexcept
     NotifyChatMessageBroadcast local;
     local.MessageType = kLocalChat;
     local.PlayerName = "Gardner (private)";
-    local.ChatMessage = fmt::format("{} fights each of you in your own game, but every blow counts for all of you.", pName && *pName ? pName : "The enemy");
+    local.ChatMessage = fmt::format("{} fights each of you in your own game. While all of you fight, blows count for everybody. The last blow is your own.", pName && *pName ? pName : "The enemy");
     m_dispatcher.trigger(local);
 }

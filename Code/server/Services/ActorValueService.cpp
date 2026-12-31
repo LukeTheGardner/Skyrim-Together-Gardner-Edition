@@ -268,9 +268,20 @@ void ActorValueService::OnDeathStateChange(const PacketEvent<RequestDeathStateCh
     if (const auto* pForm = m_world.try_get<FormIdComponent>(*it); pForm && !characterComponent.IsPlayer() && !characterComponent.IsPlayerSummon() &&
         !characterComponent.IsMount() && !thrall && m_world.all_of<RealmComponent>(*it) && !m_world.all_of<OwnOneComponent>(*it))
     {
-        auto& falls = m_world.GetRealmService().Remember(m_world.get<RealmComponent>(*it).Home).Falls;
-        if (message.IsDead)
-            falls.Record(pForm->Id, killer, GameServer::Get()->GetTick());
+        const auto home = m_world.get<RealmComponent>(*it).Home;
+        auto& falls = m_world.GetRealmService().Remember(home).Falls;
+        const uint64_t now = GameServer::Get()->GetTick();
+        // Without a blow of its own it is the party's earlier kill that has reached one more save. That is no new one, and everybody
+        // hears whose blow it was.
+        auto earlier = message.IsDead && !killer ? falls.Find(pForm->Id, now, acMessage.pPlayer->GetUsername()) : std::nullopt;
+        if (auto& told = m_world.get<OwnerComponent>(*it).Fell; !earlier && message.IsDead && !killer && told && told->Player == acMessage.pPlayer->GetId() && now < told->Until)
+            earlier = told->Striker;
+        else if (!message.IsDead)
+            told.reset();
+        if (earlier)
+            killer = *earlier;
+        else if (message.IsDead)
+            falls.Record(pForm->Id, killer, now, m_world.GetRealmService().MembersOf(home));
         else if (!characterComponent.Raised)
             falls.Forget(pForm->Id);
     }

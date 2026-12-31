@@ -1,6 +1,7 @@
 #include <catch2/catch.hpp>
 
 #include <Gardner/Need.h>
+#include <set>
 
 #include <limits>
 
@@ -156,6 +157,100 @@ TEST_CASE("Two games agree about somebody they both need")
                 REQUIRE(outcome != Take);
         }
     }
+}
+
+TEST_CASE("Two players on the same step of a quest share its people")
+{
+    using Gardner::Errand;
+    constexpr uint32_t waits = Errand::Number(0, false), walks = Errand::Number(0, true), other = Errand::Number(7, false);
+    static_assert(waits != Errand::kNoTask && walks != Errand::kNoTask && waits != walks && waits != other);
+    static_assert(Errand{walks}.OnTheWay() && !Errand{waits}.OnTheWay());
+    const auto settle = [](Errand aOwner, Errand aOther) { return Settle(Need::Story, aOwner, Need::Story, aOther); };
+    REQUIRE(settle({waits}, {waits}) == Outcome::Stay);
+    REQUIRE(settle({walks}, {walks}) == Outcome::Stay);
+    // One of the two is further, or it is not clear what they want.
+    REQUIRE(settle({waits}, {other}) == Outcome::Part);
+    REQUIRE(settle({waits}, {walks}) == Outcome::Part);
+    REQUIRE(settle({walks}, {waits}) == Outcome::Part);
+    REQUIRE(settle({}, {}) == Outcome::Part);
+    REQUIRE(settle({waits}, {}) == Outcome::Part);
+    REQUIRE(settle({}, {waits}) == Outcome::Part);
+    // This player talks to them or is in a scene with them, and nobody else could do that part.
+    REQUIRE(settle({waits}, {waits, true}) == Outcome::Part);
+    REQUIRE(settle({waits, true}, {waits, true}) == Outcome::Part);
+    // A partner does. The copy just stands by. At the end of a walk this player has to arrive as well.
+    REQUIRE(settle({waits, true}, {waits}) == Outcome::Stay);
+    REQUIRE(settle({walks, true}, {walks}) == Outcome::Part);
+
+    // For all other reasons nothing changes, whatever a game says about errands.
+    for (const auto owner : {Need::None, Need::Grudge, Need::Fight, Need::Company, Need::Story})
+        for (const auto wants : {Need::None, Need::Grudge, Need::Fight, Need::Company, Need::Story})
+            for (const bool attacked : {false, true})
+                if (owner != Need::Story || wants != Need::Story)
+                    REQUIRE(Settle(owner, Errand{waits}, wants, Errand{waits}, attacked) == Settle(owner, wants, attacked));
+}
+
+TEST_CASE("A step may reach the partner a little later")
+{
+    using Gardner::Errand;
+    constexpr Errand before{Errand::Number(3, false)}, after{Errand::Number(4, false)}, walk{Errand::Number(5, true)};
+    REQUIRE(MayCatchUp(after, before, 1000, 1000));
+    REQUIRE(MayCatchUp(after, before, 1000, 5999));
+    REQUIRE_FALSE(MayCatchUp(after, before, 1000, 6000));
+    REQUIRE(MayCatchUp(after, walk, 1000, 1000));
+    // Nobody waits who has to act right now.
+    REQUIRE_FALSE(MayCatchUp(after, {before.Task, true}, 1000, 1000));
+    REQUIRE_FALSE(MayCatchUp({after.Task, true}, walk, 1000, 1000));
+    REQUIRE(MayCatchUp({after.Task, true}, before, 1000, 1000));
+    REQUIRE_FALSE(MayCatchUp({}, before, 1000, 1000));
+    REQUIRE_FALSE(MayCatchUp(after, {}, 1000, 1000));
+}
+
+TEST_CASE("Two roles at once are an errand of their own")
+{
+    using Gardner::Errand;
+    std::set<uint32_t> seen;
+    for (uint32_t one = 0; one < 300; ++one)
+        for (uint32_t two = 0; two < 300; ++two)
+        {
+            Errand both{Errand::Number(one, one % 3 == 0)};
+            both.Join(Errand::Number(two, two % 5 == 0));
+            REQUIRE(both.Task != Errand::kNoTask);
+            REQUIRE(both.OnTheWay() == (one % 3 == 0 || two % 5 == 0));
+            REQUIRE(seen.insert(both.Task).second);
+        }
+    // One of the two needs an own one.
+    Errand mixed{Errand::Number(1, false)};
+    mixed.Join(Errand::kNoTask);
+    REQUIRE(mixed.Task == Errand::kNoTask);
+    mixed.Join(Errand::Number(1, false));
+    REQUIRE(mixed.Task == Errand::kNoTask);
+}
+
+TEST_CASE("Between two scenes nobody changes places")
+{
+    using Gardner::Errand;
+    constexpr uint32_t waits = Errand::Number(3, false);
+    Gardner::Want want;
+    want.See(Need::Story, 1000, {waits});
+    REQUIRE(want.What == Errand{waits});
+    want.See(Need::Story, 2000, {waits, true});
+    want.See(Need::Story, 4000, {waits, true});
+    REQUIRE(want.What == Errand{waits, true});
+    want.See(Need::Story, 13999, {waits});
+    REQUIRE(want.What == Errand{waits, true});
+    want.See(Need::Story, 14000, {waits});
+    REQUIRE(want.What == Errand{waits});
+    // The quest has no plan any more. What it was stays with the need, and both go together.
+    REQUIRE(want.See(Need::None, 20000) == Need::Story);
+    REQUIRE(want.What == Errand{waits});
+    REQUIRE(want.See(Need::None, 24000) == Need::None);
+    REQUIRE(want.What == Errand{});
+    // A talk without any plan, and then a fight
+    want.See(Need::Story, 30000, {0, true});
+    REQUIRE(want.What == Errand{0, true});
+    want.See(Need::Fight, 31000, {waits});
+    REQUIRE(want.What == Errand{});
 }
 
 TEST_CASE("While a player looks at the map, a partner carries on with the people around")

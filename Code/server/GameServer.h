@@ -72,6 +72,8 @@ struct GameServer final : Server
     [[nodiscard]] bool AllowsAutoPartyJoin() const noexcept;
     // Every party plays in its own copy of the world, and so does every player without one.
     [[nodiscard]] bool SeparatesWorlds() const noexcept;
+    // One home for everybody instead of one for each player
+    [[nodiscard]] bool SharesHomes() const noexcept;
     [[nodiscard]] bool AllowsPvp() const noexcept;
     [[nodiscard]] bool AllowsRespawn() const noexcept;
     [[nodiscard]] bool TradeWindowOpen() const noexcept { return m_expiryWarning < 3 && !m_requestStop; }

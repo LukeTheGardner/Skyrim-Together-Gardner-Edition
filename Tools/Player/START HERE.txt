@@ -1,4 +1,7 @@
-SKYRIM TOGETHER  /  GARDNER EDITION  /  CD v2.6.2
+SKYRIM TOGETHER  /  GARDNER EDITION  /  CD v2.10.0
+
+These steps apply to a locally built Windows kit. For a source checkout,
+follow Tools\Player\README.md to build the kit first.
 
 FIRST TIME
 
@@ -16,21 +19,21 @@ installation folder because it holds your new characters.
 
 PLAY TOGETHER
 
-Everyone needs the same Gardner download, their own copy of Skyrim
+Everyone needs the same Gardner build, their own copy of Skyrim
 and a connection to the same private network. Open Steam in Offline
 Mode first. Each person should finish Helgen with a new character.
 
 Host       Choose Host, then Copy invite and host. Paste the invite
            into a private message to your friends.
-Guests     Choose Join, paste the invite, then start Skyrim.
+Guests     Choose Join, paste the CD2100 invite, then start Skyrim.
 Everyone   Load your character outside Helgen. Press F2 or Right Ctrl,
            choose Connect and form a party.
 
 There is no time limit. When the host closes Skyrim, the server stops.
 Use a fresh invite next time.
-Hosting uses UDP 10578. Keep the server on a trusted private network.
+Hosting uses UDP 10578 on all IPv4 interfaces. Use a trusted private
+network. Do not publish invites or forward this port to the Internet.
 
 This is an unofficial modified fork of Skyrim Together Reborn.
-The Licenses folder contains notices. Source contains the matching
-Git bundle for developers. No Skyrim game files or Address Library
-downloads are included.
+The Licenses folder contains notices. Source contains a ZIP of the
+matching source tree. Supply your own Skyrim and Address Library files.

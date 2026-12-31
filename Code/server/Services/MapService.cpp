@@ -119,6 +119,8 @@ void MapService::Publish(Player* recipient, bool reliable) noexcept
                 point.Position = move.Position;
                 if (owner.IsCurrentOwner(player, move.SampleEpoch) && character.IsPlayer() && !character.IsDead() &&
                     cell.Cell && cell.Cell == current.Cell && cell.WorldSpaceId == current.WorldSpaceId &&
+                    // In the same room of another home. It would look as if they stood right here.
+                    (cell.Cell != recipient->GetCellComponent().Cell || cell.IsSameRoom(recipient->GetCellComponent())) &&
                     move.ReceivedAt > player->GetCellChangedAt() && Gardner::FreshDestination(now, move.ReceivedAt) &&
                     point.Valid() && player->HasMapMod(point.Space.ModId) && recipient->HasMapMod(point.Space.ModId))
                 {

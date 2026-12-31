@@ -25,9 +25,14 @@
 #include <Services/TradeService.h>
 #include <Services/RideService.h>
 #include <Services/StepService.h>
+#include <Services/MissionService.h>
 #include <Services/BodyService.h>
 #include <Services/BossService.h>
+#include <Services/HomeService.h>
+#include <Services/HelpService.h>
+#include <Services/WordService.h>
 #include <Services/BystanderService.h>
+#include <Services/ShelfService.h>
 #include <Services/PassageService.h>
 #include <Services/AutosaveService.h>
 
@@ -72,8 +77,13 @@ World::World()
     ctx().emplace<StoryService>(*this, m_dispatcher, m_transport);
     ctx().emplace<StepService>(*this, m_dispatcher, m_transport);
     ctx().emplace<BossService>(*this, m_dispatcher, m_transport);
+    ctx().emplace<HomeService>(*this, m_dispatcher, m_transport);
+    ctx().emplace<HelpService>(*this, m_dispatcher);
+    ctx().emplace<WordService>(*this, m_dispatcher, m_transport);
+    ctx().emplace<MissionService>(*this, m_dispatcher, m_transport);
     ctx().emplace<BodyService>(*this, m_dispatcher, m_transport);
     ctx().emplace<BystanderService>(m_dispatcher);
+    ctx().emplace<ShelfService>(*this, m_dispatcher, m_transport);
     ctx().emplace<PassageService>(*this, m_dispatcher, m_transport);
     ctx().emplace<AutosaveService>(*this, m_dispatcher);
 

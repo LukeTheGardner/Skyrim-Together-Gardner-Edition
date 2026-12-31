@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Structs/ActionEvent.h>
+#include <Gardner/MoveQueue.h>
 #include <Gardner/Moves.h>
 #include <chrono>
 
@@ -158,6 +159,9 @@ struct ActorExtension
         else if (aAction == 0x46BAF)
             Stance = WeaponStance::Sheathed;
     }
+
+    // Where this save wants a copy. Written by the two hooks in Actor.cpp, read before the copy is shown again.
+    Gardner::MoveQueue MoveQueue{};
 
 private:
     uint32_t onlineFlags{0};

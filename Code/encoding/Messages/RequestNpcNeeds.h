@@ -19,10 +19,12 @@ struct RequestNpcNeeds final : ClientMessage
 
     bool operator==(const RequestNpcNeeds& acRhs) const noexcept
     {
-        return Needs == acRhs.Needs && Attacks == acRhs.Attacks && Facing == acRhs.Facing && Along == acRhs.Along && GetOpcode() == acRhs.GetOpcode();
+        return Needs == acRhs.Needs && Errands == acRhs.Errands && Attacks == acRhs.Attacks && Facing == acRhs.Facing && Along == acRhs.Along && GetOpcode() == acRhs.GetOpcode();
     }
 
     TiltedPhoques::Map<uint32_t, Gardner::Need> Needs{};
+    // What this save's quests want of some of them. For everybody else only their own one will do.
+    TiltedPhoques::Map<uint32_t, Gardner::Errand> Errands{};
     TiltedPhoques::Map<uint32_t, uint32_t> Attacks{};
     // Whom one of them fights at this moment, if that is somebody else. Attacks only follows after ten seconds, so that nobody changes
     // hands with every blow.

@@ -24,7 +24,7 @@ struct PartyDropService
     PartyDropService(World& aWorld, entt::dispatcher& aDispatcher, TransportService& aTransport);
     TP_NOCOPYMOVE(PartyDropService);
     // This player has just dropped something from their bag.
-    void Dropped(uint32_t aHandle, uint32_t aBase, int32_t aCount) noexcept;
+    void Dropped(uint32_t aHandle, uint32_t aBase, int32_t aCount, bool aByHand) noexcept;
     // Whatever lies on the ground stays this player's own.
     void KeepAll() noexcept;
     // The player's yes, or /take in the chat. The key is on the smallest keyboards as well, and Skyrim leaves it free.

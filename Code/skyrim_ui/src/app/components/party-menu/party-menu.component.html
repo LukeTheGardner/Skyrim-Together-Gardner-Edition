@@ -47,6 +47,9 @@
             {{ 'COMPONENT.PARTY_MENU.ACTIONS.FARE' | transloco: { gold: fare } }}
           </span>
         </button>
+        <button (click)="books(player)">
+          {{ 'COMPONENT.PARTY_MENU.ACTIONS.BOOKS' | transloco }}
+        </button>
         <ng-container *ngIf="view.leads">
           <button
             class="twice"

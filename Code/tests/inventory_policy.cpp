@@ -903,6 +903,18 @@ TEST_CASE("A chest that a merchant sells from is known", "[gardner][inventory]")
         REQUIRE_FALSE(MerchantChest(reference));
 }
 
+TEST_CASE("Storage that the game never refills is no treasure", "[gardner][inventory]")
+{
+    using namespace Gardner;
+    REQUIRE(std::adjacent_find(std::begin(Keepers), std::end(Keepers), std::greater_equal<>()) == std::end(Keepers));
+    REQUIRE(std::none_of(std::begin(Keepers), std::end(Keepers), LootIds::TreasureChest));
+    REQUIRE(std::end(Keepers)[-1] < 0x5000000);
+    for (const uint32_t storage : {0xC2A05u, 0x6B303u, 0x24CA4u, 0x3003055u}) // drawers, a wardrobe, a cupboard, a chest of a homestead
+        REQUIRE(KeepsItsThings(storage));
+    for (const uint32_t other : {0u, 0x845u, 0x3AC21u, 0x21363u, 0x3055u, 0x050C2A05u}) // a barrel and two chests among them
+        REQUIRE_FALSE(KeepsItsThings(other));
+}
+
 TEST_CASE("Only the remains of the same species are added to an animal", "[gardner][encounter]")
 {
     using namespace Gardner;
@@ -1224,22 +1236,43 @@ TEST_CASE("A kill of the party counts for half an hour for whoever comes late")
     using Gardner::kLateFall;
     Gardner::LateFalls falls;
     const GameId dragon(0, 0x5A6CA), chief(0, 0x20005), made(0xFFFFFFFF, 0x20005);
-    REQUIRE_FALSE(falls.Find(dragon, 1000));
-    falls.Record(dragon, 7, 1000);
-    falls.Record(chief, 0, 2000);
-    falls.Record(made, 7, 2000);
-    REQUIRE(falls.Find(dragon, 1000 + kLateFall - 1) == 7u);
-    REQUIRE_FALSE(falls.Find(dragon, 1000 + kLateFall));
-    REQUIRE(falls.Find(chief, 3000) == 0u); // They have fallen, and nobody can say whose blow it was.
-    REQUIRE_FALSE(falls.Find(made, 3000));
-    falls.Record(dragon, 8, 5000 + kLateFall);
-    REQUIRE(falls.Find(dragon, 6000 + kLateFall) == 8u);
+    const std::vector<std::string> party{"First", "Second"};
+    REQUIRE_FALSE(falls.Find(dragon, 1000, "First"));
+    falls.Record(dragon, 7, 1000, party);
+    falls.Record(chief, 0, 2000, party);
+    falls.Record(made, 7, 2000, party);
+    REQUIRE(falls.Find(dragon, 1000, "First") == 7u);
+    REQUIRE_FALSE(falls.Find(dragon, 1000, "Newcomer")); // They were not in the party yet.
+    REQUIRE(falls.Find(dragon, 1000 + kLateFall - 1, "Second") == 7u);
+    REQUIRE_FALSE(falls.Find(dragon, 1000 + kLateFall, "Second"));
+    REQUIRE(falls.Find(chief, 3000, "Second") == 0u); // They have fallen, and nobody can say whose blow it was.
+    REQUIRE_FALSE(falls.Find(made, 3000, "Second"));
+    // Two seconds are left for the news of both. One means that the order has not been taken at all, nothing that nobody can say.
+    REQUIRE(falls.Find(dragon, 61000, "Second", 58000) == 7u);
+    REQUIRE_FALSE(falls.Find(dragon, 61000, "Second", 57999));
+    REQUIRE(falls.Find(dragon, 61000, "Second", 90000) == 7u);
+    REQUIRE_FALSE(falls.Find(dragon, 61000, "Second", 1));
+    REQUIRE(falls.Find(dragon, 1500, "Second", 1) == 7u);
+    REQUIRE(falls.Find(dragon, 61000, "Second", 0) == 7u);
+    // Somebody's own body is news once, and none if the party has just lost the same one.
+    REQUIRE_FALSE(falls.IsNews(dragon, 2000, 7));
+    REQUIRE_FALSE(falls.IsNews(dragon, 2000 + kLateFall, 7));
+    REQUIRE(falls.IsNews(dragon, 2000 + kLateFall, 8));
+    REQUIRE_FALSE(falls.IsNews(dragon, 2000 + kLateFall, 8));
+    REQUIRE(falls.IsNews(GameId(0, 0x1), 2000, 7));
+    falls.Forget(GameId(0, 0x1));
+    REQUIRE(falls.IsNews(GameId(0, 0x1), 2000, 7));
+    falls.Record(dragon, 8, 5000 + kLateFall, party);
+    REQUIRE(falls.Find(dragon, 6000 + kLateFall, "Second") == 8u);
+    falls.Record(dragon, 0, 7000 + kLateFall, {"First", "Second", "Newcomer"}); // A trap got the newcomer's one.
+    REQUIRE(falls.Find(dragon, 8000 + kLateFall, "Newcomer") == 8u);
+    REQUIRE(falls.Find(dragon, 8000 + kLateFall, "Second") == 8u);
     falls.Forget(dragon);
-    REQUIRE_FALSE(falls.Find(dragon, 6000 + kLateFall));
+    REQUIRE_FALSE(falls.Find(dragon, 6000 + kLateFall, "Second"));
     for (uint32_t i = 1; i <= 3000; ++i)
-        falls.Record(GameId(0, 0x1000 + i), i, 10000);
-    REQUIRE(falls.Find(chief, 11000) == 0u);
-    REQUIRE_FALSE(falls.Find(GameId(0, 0x1000 + 3000), 11000));
-    falls.Record(dragon, 9, 10000 + kLateFall); // The old ones make room.
-    REQUIRE(falls.Find(dragon, 10000 + kLateFall) == 9u);
+        falls.Record(GameId(0, 0x1000 + i), i, 10000, party);
+    REQUIRE(falls.Find(chief, 11000, "Second") == 0u);
+    REQUIRE_FALSE(falls.Find(GameId(0, 0x1000 + 3000), 11000, "Second"));
+    falls.Record(dragon, 9, 10000 + kLateFall, party); // The old ones make room.
+    REQUIRE(falls.Find(dragon, 10000 + kLateFall, "Second") == 9u);
 }

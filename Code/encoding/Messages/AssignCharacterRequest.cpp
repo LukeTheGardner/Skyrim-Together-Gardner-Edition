@@ -23,12 +23,16 @@ void AssignCharacterRequest::SerializeRaw(TiltedPhoques::Buffer::Writer& aWriter
     LeveledNpcPickId.Serialize(aWriter);
     Serialization::WriteBool(aWriter, OrdinaryEncounter);
     aWriter.WriteBits(static_cast<uint8_t>(Need), 3);
+    Serialization::WriteVarInt(aWriter, Errand.Task);
+    Serialization::WriteBool(aWriter, Errand.Own);
     Serialization::WriteBool(aWriter, Apart);
+    Serialization::WriteBool(aWriter, Settled);
     Serialization::WriteBool(aWriter, Returned);
     aWriter.WriteBits(static_cast<uint8_t>(Outlasts), 2);
     MadeFrom.Serialize(aWriter);
     Serialization::WriteBool(aWriter, OldFight);
     Serialization::WriteBool(aWriter, Along);
+    Serialization::WriteVarInt(aWriter, HeldFor);
 }
 
 void AssignCharacterRequest::DeserializeRaw(TiltedPhoques::Buffer::Reader& aReader) noexcept
@@ -69,10 +73,14 @@ void AssignCharacterRequest::DeserializeRaw(TiltedPhoques::Buffer::Reader& aRead
     LeveledNpcPickId.Deserialize(aReader);
     OrdinaryEncounter = Serialization::ReadBool(aReader);
     Need = Gardner::ReadNeed(aReader);
+    Errand.Task = static_cast<uint32_t>(Serialization::ReadVarInt(aReader));
+    Errand.Own = Serialization::ReadBool(aReader);
     Apart = Serialization::ReadBool(aReader);
+    Settled = Serialization::ReadBool(aReader);
     Returned = Serialization::ReadBool(aReader);
     Outlasts = Gardner::ReadOutlasts(aReader);
     MadeFrom.Deserialize(aReader);
     OldFight = Serialization::ReadBool(aReader);
     Along = Serialization::ReadBool(aReader);
+    HeldFor = Serialization::ReadVarInt(aReader);
 }

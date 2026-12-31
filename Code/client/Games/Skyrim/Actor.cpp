@@ -6,10 +6,13 @@
 #include <Forms/SpellItem.h>
 #include <Forms/TESShout.h>
 #include <Games/Skyrim/EquipManager.h>
+#include <Games/Skyrim/Interface/UI.h>
 #include <AI/AIProcess.h>
 #include <Misc/MiddleProcess.h>
 #include <Misc/GameVM.h>
 #include <DefaultObjectManager.h>
+#include <Forms/TESObjectCELL.h>
+#include <Forms/TESWorldSpace.h>
 #include <Forms/TESNPC.h>
 #include <Forms/TESFaction.h>
 #include <Forms/TESQuest.h>
@@ -1221,6 +1224,18 @@ void Actor::FixVampireLordModel() noexcept
     g_forceAnimation = false;
 }
 
+static double Milliseconds() noexcept
+{
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// The interior or the land in which somebody is
+static uint32_t SpaceOf(const TESObjectCELL* apCell, const TESWorldSpace* apLand) noexcept
+{
+    const TESForm* pSpace = apLand ? static_cast<const TESForm*>(apLand) : apCell && apCell->worldspace ? static_cast<const TESForm*>(apCell->worldspace) : apCell;
+    return pSpace ? pSpace->formID : 0;
+}
+
 char TP_MAKE_THISCALL(HookSetPosition, Actor, NiPoint3& aPosition)
 {
     const auto pExtension = apThis ? apThis->GetExtension() : nullptr;
@@ -1231,7 +1246,11 @@ char TP_MAKE_THISCALL(HookSetPosition, Actor, NiPoint3& aPosition)
     const auto bIsRemote = pExtension && pExtension->IsRemote();
 
     if (bIsRemote && !ScopedReferencesOverride::IsOverriden())
+    {
+        if (!pExtension->IsPlayer())
+            pExtension->MoveQueue.Note(apThis->position.x, apThis->position.y, apThis->position.z, 0, aPosition.x, aPosition.y, aPosition.z, 0, Milliseconds());
         return 1;
+    }
 
     // Don't interfere with non actor references, or the player, or if we are calling our self
     if (apThis->formType != Actor::Type || apThis == PlayerCharacter::Get() || ScopedReferencesOverride::IsOverriden())
@@ -1259,6 +1278,12 @@ void TP_MAKE_THISCALL(HookForceState, Actor, const NiPoint3& acPosition, float a
 
     // if (apThis != PlayerCharacter::Get())
     //     return;
+
+    // See HookSetPosition. Only this one tells which place it is.
+    if (auto* pExtension = apThis ? apThis->GetExtension() : nullptr;
+        pExtension && pExtension->IsRemote() && !pExtension->IsPlayer() && !pExtension->IsRemoteCorpse() && !ScopedReferencesOverride::IsOverriden())
+        pExtension->MoveQueue.Note(apThis->position.x, apThis->position.y, apThis->position.z, SpaceOf(apThis->parentCell, nullptr),
+                                   acPosition.x, acPosition.y, acPosition.z, SpaceOf(apCell, apWorldSpace), Milliseconds());
 
     return TiltedPhoques::ThisCall(RealForceState, apThis, acPosition, aX, aZ, apCell, apWorldSpace, aUnkBool);
 }
@@ -1514,6 +1539,9 @@ void* TP_MAKE_THISCALL(HookDropObject, Actor, void* apResult, TESBoundObject* ap
     const auto* pHolder = apThis->GetExtension();
     const bool second = pHolder->IsStandIn() && (pHolder->IsBeside() || !pHolder->IsStocked());
     const uint32_t base = track ? apObject->formID : 0;
+    // Only what this player throws out of the open bag is meant for somebody. A weapon rack, for example, drops what hangs there.
+    const auto* pUI = UI::Get();
+    const bool byHand = track && pUI && pUI->GetMenuOpen(BSFixedString("InventoryMenu"));
     const auto stamp = Gardner::g_boundary.Capture();
     ScopedInventoryOverride _;
     auto* result = TiltedPhoques::ThisCall(RealDropObject, apThis, apResult, apObject, apExtraData, aCount, apLocation, apRotation);
@@ -1521,7 +1549,7 @@ void* TP_MAKE_THISCALL(HookDropObject, Actor, void* apResult, TESBoundObject* ap
     {
         // RealDropObject fills the same handle output used by Actor::DropObject.
         const uint32_t handle = apResult && result == apResult ? static_cast<BSPointerHandle<TESObjectREFR>*>(apResult)->handle.iBits : 0;
-        World::Get().GetRunner().Queue([handle, base, stamp, aCount, second]
+        World::Get().GetRunner().Queue([handle, base, stamp, aCount, second, byHand]
         {
             if (!Gardner::g_boundary.Current(stamp))
                 return;
@@ -1533,7 +1561,7 @@ void* TP_MAKE_THISCALL(HookDropObject, Actor, void* apResult, TESBoundObject* ap
             else
             {
                 World::Get().ctx().at<InventoryService>().RememberDrop(handle, base);
-                World::Get().ctx().at<PartyDropService>().Dropped(handle, base, aCount);
+                World::Get().ctx().at<PartyDropService>().Dropped(handle, base, aCount, byHand);
             }
         });
     }

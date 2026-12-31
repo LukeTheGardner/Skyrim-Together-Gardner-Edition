@@ -75,6 +75,8 @@ struct CharacterService
     void RecordMountImpact(uint32_t aVictim, uint32_t aHitter) noexcept;
     std::string EncounterStatus() const noexcept;
     size_t KeptLocal() const noexcept { return m_preserved.size(); }
+    // Asks for somebody whom HideDoubles has taken away
+    void ShowAgain(uint32_t aServerId) noexcept;
     // How many people of a partner's save HideDoubles has taken away, and how many bodies are off for a rebuild. Only for private notes.
     size_t Hidden() const noexcept { return std::count_if(m_doubles.begin(), m_doubles.end(), [](const auto& acDouble) { return acDouble.second != 0; }); }
     size_t SwitchedOffNow() const noexcept { return m_switchedOff.size(); }
@@ -123,6 +125,8 @@ struct CharacterService
     bool LeaveBody(entt::entity aEntity, Actor* apActor, bool aDeadThere, bool aRaised, uint32_t aRaiser) noexcept;
     void ProcessNewEntity(entt::entity aEntity) const noexcept;
     void KeepOwn(entt::entity aEntity, Actor* apActor, Gardner::Encounter aReason) noexcept;
+    [[nodiscard]] Gardner::SentAway WhereSent(entt::entity aEntity, Actor* apActor) const noexcept;
+    void GoWhereSent(Actor* apActor, const Gardner::SentAway& acAway) const noexcept;
     // Takes away a copy that must not die here, because its own scripts would tell this save. True if this was one.
     bool SeeOff(entt::entity aEntity, Actor* apActor) noexcept;
     // Asks for the partner's one of somebody who isn't here in this save
@@ -156,11 +160,12 @@ private:
     void AskAgain(uint32_t aFormId) noexcept;
     void RemoveStandIn(entt::entity aEntity) noexcept;
     bool KeepRemains(entt::entity aEntity, Actor* apActor) const noexcept;
-    [[nodiscard]] bool HasMade(uint32_t aRecord, bool aInScene) const noexcept;
+    [[nodiscard]] bool HasMade(uint32_t aRecord, bool aInScene) noexcept;
     void HideDoubles() noexcept;
-    void ShowAgain(uint32_t aServerId) noexcept;
     // Whom HideDoubles has taken away, by their number and with their record. Whoever has come back stays and has a zero here.
     Map<uint32_t, uint32_t> m_doubles;
+    // When a soldier of this save made from a record of Gardner::Squads was last here
+    Map<uint32_t, std::chrono::steady_clock::time_point> m_squads;
     std::chrono::steady_clock::time_point m_nextDoubleCheck{};
     void UpdateScenePause() noexcept;
     void OnSceneOffer(const NotifySceneOffer& acMessage) noexcept;

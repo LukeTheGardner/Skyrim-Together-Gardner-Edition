@@ -1,6 +1,7 @@
 #include <Services/PartyDropService.h>
 #include <Services/PlaytestService.h>
 #include <Services/PlayerService.h>
+#include <Services/HomeService.h>
 #include <Services/StepService.h>
 #include <Services/TradeService.h>
 #include <World.h>
@@ -205,7 +206,7 @@ bool PartyDropService::Send(const GroundDrop& acDrop, GroundAction aAction) noex
     return m_transport.IsOnline() && Gardner::g_boundary.Current(m_stamp) && m_transport.Send(request);
 }
 
-void PartyDropService::Dropped(uint32_t aHandle, uint32_t aBase, int32_t aCount) noexcept
+void PartyDropService::Dropped(uint32_t aHandle, uint32_t aBase, int32_t aCount, const bool aByHand) noexcept
 {
     if (!Gardner::g_boundary.Current(m_stamp))
         Reset();
@@ -214,6 +215,11 @@ void PartyDropService::Dropped(uint32_t aHandle, uint32_t aBase, int32_t aCount)
     using enum Gardner::OnlyYours;
     if (!aHandle || !m_transport.IsOnline() || !player || !player->parentCell)
         return;
+    if (!aByHand)
+    {
+        spdlog::info("Drop of base {:X} is not offered, it did not come out of the bag by hand", aBase);
+        return;
+    }
     if (!party.IsInParty() || party.GetPartyMembers().size() < 2)
     {
         // Nobody misses a marker here, but whoever reads the log later may ask why there was none.
@@ -720,11 +726,11 @@ void PartyDropService::OnUpdate(const UpdateEvent&) noexcept
     if (!Gardner::g_boundary.Current(m_stamp) || (m_held.Handle && !m_transport.IsOnline()))
         Reset();
     AdvanceHold();
-    if (!m_transport.IsOnline())
-        return;
-    MaintainOffer();
+    const bool online = m_transport.IsOnline();
     const auto now = Clock::now();
-    if (m_claim.Drop.Token && now - m_claim.SeenAt > 9s)
+    if (online)
+        MaintainOffer();
+    if (online && m_claim.Drop.Token && now - m_claim.SeenAt > 9s)
     {
         Send(m_claim.Drop, GroundAction::Cancel);
         m_world.ctx().at<TradeService>().Refused(m_claim.Drop.Token);
@@ -739,7 +745,18 @@ void PartyDropService::OnUpdate(const UpdateEvent&) noexcept
     const bool key = active && (GetAsyncKeyState(Key) & 0x8000) != 0;
     const bool meant = key && !Types();
     auto rescue = m_world.ctx().at<PlayerService>().OfferRescue(meant);
-    if (meant && !m_keyDown && !rescue.TakesKey)
+    // Something at this player's feet and a quest that waits for an answer come before a friend's door.
+    const auto* pSelf = PlayerCharacter::Get();
+    const bool atHand = pSelf && pSelf->parentCell && std::ranges::any_of(m_nearby, [&](const auto& aPair)
+    {
+        const auto& drop = aPair.second.Drop;
+        return now - aPair.second.SeenAt <= 4s && m_world.GetModSystem().GetGameId(drop.Cell) == pSelf->GetPlace() && Gardner::WithinReach(drop.Position, pSelf->position, 192.f);
+    });
+    const auto home = !rescue.TakesKey && !atHand && !m_world.ctx().at<StepService>().Asks() && !m_world.GetOverlayService().GetActive() ?
+                          m_world.ctx().at<HomeService>().Offer() : HomeService::Prompt{};
+    if (meant && !m_keyDown && home.TakesKey)
+        m_world.ctx().at<HomeService>().Answer();
+    else if (online && meant && !m_keyDown && !rescue.TakesKey)
         Take(false);
     m_keyDown = !active || key;
     Marker marker;
@@ -780,6 +797,8 @@ void PartyDropService::OnUpdate(const UpdateEvent&) noexcept
     }
     if (!rescue.Text.empty() && (rescue.TakesKey || marker.Text.empty()) && !m_world.GetOverlayService().GetActive())
         marker = {.5f, .72f, std::move(rescue.Text)};
+    else if (!home.Text.empty())
+        marker = {.5f, .72f, home.Text};
     std::scoped_lock lock(m_lock);
     m_marker = std::move(marker);
 }

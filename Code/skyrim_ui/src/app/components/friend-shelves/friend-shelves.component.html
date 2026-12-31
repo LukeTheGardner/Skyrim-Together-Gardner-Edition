@@ -1,0 +1,41 @@
+<h1>
+  {{ 'COMPONENT.FRIEND_SHELVES.TITLE' | transloco: { name: friend?.name } }}
+</h1>
+
+<div class="shelves" [ngSwitch]="state">
+  <ng-container *ngSwitchCase="'BOOKS'">
+    <ng-container *ngFor="let home of homes">
+      <div class="separator">{{ home[0] }}</div>
+      <div *ngFor="let shelf of home[1]; let i = index" class="shelf">
+        <span class="number">
+          {{ 'COMPONENT.FRIEND_SHELVES.SHELF' | transloco: { number: i + 1 } }}
+        </span>
+        <ul>
+          <li *ngFor="let books of shelf">
+            {{ books[0] }}
+            <span *ngIf="books[1] > 1" class="count">x{{ books[1] }}</span>
+          </li>
+        </ul>
+      </div>
+    </ng-container>
+    <p *ngIf="missing" class="hint">
+      {{
+        (missing === 1
+          ? 'COMPONENT.FRIEND_SHELVES.MISSING_ONE'
+          : 'COMPONENT.FRIEND_SHELVES.MISSING'
+        ) | transloco: { count: missing }
+      }}
+    </p>
+  </ng-container>
+  <p *ngSwitchDefault class="hint">
+    {{
+      'COMPONENT.FRIEND_SHELVES.' + state | transloco: { name: friend?.name }
+    }}
+  </p>
+</div>
+
+<div class="actions">
+  <button data-style-ornament="simple" (click)="close()">
+    {{ 'COMPONENT.FRIEND_SHELVES.CLOSE' | transloco }}
+  </button>
+</div>

@@ -39,6 +39,33 @@ inline constexpr TownHome kTownHomes[] = {
     return 0;
 }
 
+inline constexpr uint32_t kSeverinManor = 0x4017EBE, kSeverinKey = 0x4018456;
+// Raven Rock gives this one to whoever has done enough there. Until then the family lives in it.
+inline constexpr uint32_t kSeverinQuest = 0x4018B14;
+inline constexpr uint16_t kSeverinGiven = 60;
+// A murderer is looked for in this one before it is for sale.
+inline constexpr uint32_t kHjerim = 0x16778;
+inline constexpr uint32_t kHjerimQuests[] = {0x1F7A3, 0x20556};
+
+// The key that a home asks for on the inside of its door, nothing for any other place
+[[nodiscard]] constexpr uint32_t HomeKey(uint32_t aCell) noexcept
+{
+    return aCell == kSeverinManor ? kSeverinKey : TownHomeKey(aCell);
+}
+
+// A room that belongs to one save. Two players who both have one there are each in their own, unless one visits the other.
+[[nodiscard]] constexpr bool PersonalHome(uint32_t aCell) noexcept
+{
+    return HomesteadRoom(aCell) || TownHomeKey(aCell) || aCell == kSeverinManor;
+}
+
+// Whether two rooms are the same home. The homesteads have a cellar.
+[[nodiscard]] constexpr bool SameHome(uint32_t aOne, uint32_t aOther) noexcept
+{
+    constexpr auto house = [](uint32_t aCell) -> uint32_t { return aCell == 0x3004849 ? 0x3002FEC : aCell == 0x3015154 ? 0x3011CB3 : aCell == 0x3016A55 ? 0x3016A56 : aCell; };
+    return PersonalHome(aOne) && house(aOne) == house(aOther);
+}
+
 // Chests, satchels and beehives that Hearthfire puts outdoors beside a homestead, by their kind. Those with building materials
 // hold the same in every save, so the first player to take the iron would have emptied both.
 [[nodiscard]] constexpr bool HomesteadChest(uint32_t aBase) noexcept

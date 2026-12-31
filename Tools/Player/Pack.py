@@ -111,11 +111,10 @@ def main():
         tmp = Path(temp)
         compile_panel(tmp / "Gardner.exe")
         items["Gardner.exe"] = tmp / "Gardner.exe"
-        source = tmp / "Gardner.bundle"
-        branch = git("branch", "--show-current")
-        require(branch, "Check out a local branch before packaging.")
-        git("bundle", "create", str(source), "HEAD", "refs/heads/" + branch)
-        items["Source/Gardner.bundle"] = source
+        # Only the exact committed source tree. Never put branch history in a player kit.
+        source = tmp / "Gardner-source.zip"
+        git("archive", "--format=zip", "--prefix=Gardner/", "--output=" + str(source), rev)
+        items["Source/Gardner-source.zip"] = source
         require(git("rev-parse", "HEAD") == rev and not git("status", "--porcelain"), "Source changed.")
         with zipfile.ZipFile(out, "x", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
             z.writestr("Files/build.txt", rev + "\n")

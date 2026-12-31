@@ -269,6 +269,9 @@ bool NearDrop(World& aWorld, Player* apPlayer, const GroundDrop& acDrop, float a
     if (!apPlayer || !apPlayer->GetParty().MembershipId || !apPlayer->GetParty().JoinedPartyId ||
         apPlayer->GetCellComponent().Place() != acDrop.Cell || !apPlayer->GetCharacter())
         return false;
+    // What lies on the floor of one home is not in the other one.
+    if (const auto* pOwner = aWorld.GetPlayerManager().GetById(acDrop.Owner); !pOwner || pOwner->GetCellComponent().House != apPlayer->GetCellComponent().House)
+        return false;
     const auto entity = *apPlayer->GetCharacter();
     return aWorld.valid(entity) && aWorld.all_of<CharacterComponent, MovementComponent>(entity) &&
            !aWorld.get<CharacterComponent>(entity).IsDead() &&

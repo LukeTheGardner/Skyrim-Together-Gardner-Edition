@@ -39,13 +39,38 @@ struct OwnerComponent
         return it != Needs.end() ? it->Kind : Gardner::Need::None;
     }
 
-    void SetNeed(uint32_t aPlayer, Gardner::Need aNeed, uint64_t aAskedAt = 0, bool aHunted = false) noexcept
+    Gardner::Errand ErrandOf(uint32_t aPlayer) const noexcept
     {
         const auto it = std::find_if(Needs.begin(), Needs.end(), [&](const auto& acNeed) { return acNeed.Player == aPlayer; });
-        const uint64_t away = it != Needs.end() ? it->AwayAt : 0;
+        return it != Needs.end() ? it->What : Gardner::Errand{};
+    }
+
+    // The party has killed them before, and this player's own one falls as soon as their quest is ready. That can take longer than the
+    // kill is remembered. It is still the same one.
+    struct Fall
+    {
+        uint32_t Player{}, Striker{};
+        uint64_t Until{}; // Their game waits no longer than this.
+    };
+    std::optional<Fall> Fell{};
+
+    void SetNeed(uint32_t aPlayer, Gardner::Need aNeed, uint64_t aAskedAt = 0, bool aHunted = false, const Gardner::Errand& acWhat = {}) noexcept
+    {
+        const auto it = std::find_if(Needs.begin(), Needs.end(), [&](const auto& acNeed) { return acNeed.Player == aPlayer; });
+        const uint64_t away = it != Needs.end() ? it->AwayAt : 0, differs = it != Needs.end() ? it->DiffersAt : 0;
         std::erase_if(Needs, [&](const auto& acNeed) { return acNeed.Player == aPlayer; });
         if (aNeed != Gardner::Need::None)
-            Needs.push_back({aPlayer, aNeed, aAskedAt, aHunted, away});
+            Needs.push_back({aPlayer, aNeed, aAskedAt, aHunted, away, aNeed == Gardner::Need::Story ? acWhat : Gardner::Errand{}, differs});
+    }
+
+    // Since when this player's quest has wanted something else than the owner's
+    uint64_t DiffersSince(uint32_t aPlayer, bool aDiffers, uint64_t aNow) noexcept
+    {
+        const auto it = std::find_if(Needs.begin(), Needs.end(), [&](const auto& acNeed) { return acNeed.Player == aPlayer; });
+        if (it == Needs.end())
+            return aNow;
+        it->DiffersAt = !aDiffers ? 0 : it->DiffersAt ? it->DiffersAt : aNow;
+        return aDiffers ? it->DiffersAt : aNow;
     }
 
     // For how long this NPC has been somewhere else than the player who needs them
@@ -80,6 +105,19 @@ struct OwnerComponent
         return std::any_of(Without.begin(), Without.end(), [&](const auto& acAbsence) { return acAbsence.Player == aPlayer && Gardner::HasNone(acAbsence.ToldAt, aNow); });
     }
 
+    // Whether the log has not said yet that this player goes without them, and why
+    bool IsNews(uint32_t aPlayer, std::string_view aReason) noexcept
+    {
+        const auto it = std::find_if(Reasons.begin(), Reasons.end(), [&](const auto& acReason) { return acReason.first == aPlayer; });
+        if (it != Reasons.end() && it->second == aReason)
+            return false;
+        if (it != Reasons.end())
+            it->second = aReason;
+        else
+            Reasons.emplace_back(aPlayer, aReason);
+        return true;
+    }
+
     void SetWithout(uint32_t aPlayer, std::optional<uint64_t> aToldAt) noexcept
     {
         std::erase_if(Without, [&](const auto& acAbsence) { return acAbsence.Player == aPlayer; });
@@ -94,6 +132,8 @@ struct OwnerComponent
         uint64_t AskedAt; // when it came with a request for this NPC
         bool Hunted;      // their copy of this NPC goes for them, and only the owner's game could let it strike
         uint64_t AwayAt;  // since when the owner has this NPC somewhere else, zero while they are in the same place
+        Gardner::Errand What; // what their quest wants of this NPC
+        uint64_t DiffersAt; // since when that is something else than what the owner's quest wants, zero while it is the same
     };
 
     struct Absence
@@ -120,6 +160,7 @@ struct OwnerComponent
     Vector<uint32_t> StandIns{};
     uint32_t AskedToSee{}; // the owner has none to run, and wanted to see this one
     Vector<Absence> Without{};
+    Vector<std::pair<uint32_t, std::string_view>> Reasons{}; // literals from the server's own code
     uint64_t RefusedAt{};
     Gardner::Conversation Conversation{};
     SceneKey OfferedScene{};

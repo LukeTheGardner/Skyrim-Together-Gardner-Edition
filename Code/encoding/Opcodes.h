@@ -69,6 +69,10 @@ enum ClientOpcode : unsigned char
     kRequestStandIn,
     kRequestEarlierSteps,
     kRequestBodyRest,
+    kRequestShelves,
+    kRequestOwnWords,
+    kRequestMissionSync,
+    kRequestMissionRecall,
     kClientOpcodeMax
 };
 
@@ -143,5 +147,9 @@ enum ServerOpcode : unsigned char
     kNotifyQuestStep,
     kNotifyBossWound,
     kNotifyBodyRest,
+    kNotifyShelves,
+    kNotifyOwnWords,
+    kNotifyMissionSync,
+    kNotifyMissionRecall,
     kServerOpcodeMax
 };

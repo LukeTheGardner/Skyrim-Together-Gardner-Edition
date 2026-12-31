@@ -3,6 +3,7 @@ import { TranslocoService } from '@ngneat/transloco';
 import { AsyncSubject, BehaviorSubject, ReplaySubject, Subject } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { Debug } from '../models/debug';
+import { FriendShelves, ShelfHome } from '../models/friend-shelves';
 import { PartyInfo } from '../models/party-info';
 import { PartyOptions } from '../models/party-options';
 import { Player } from '../models/player';
@@ -56,6 +57,9 @@ export class ClientService implements OnDestroy {
     steps: true,
     anywhere: false,
   });
+
+  /** A friend has told which books they have at home. */
+  public shelvesChange = new Subject<FriendShelves>();
 
   /** Connect party info change. */
   public partyLeftChange = new Subject<void>();
@@ -156,6 +160,7 @@ export class ClientService implements OnDestroy {
     );
     skyrimtogether.on('questUpdated', this.onQuestUpdated.bind(this));
     skyrimtogether.on('partyOptions', this.onPartyOptions.bind(this));
+    skyrimtogether.on('showShelves', this.onShowShelves.bind(this));
   }
 
   /**
@@ -191,6 +196,7 @@ export class ClientService implements OnDestroy {
     skyrimtogether.off('partyInviteReceived');
     skyrimtogether.off('questUpdated');
     skyrimtogether.off('partyOptions');
+    skyrimtogether.off('showShelves');
   }
 
   /**
@@ -285,6 +291,13 @@ export class ClientService implements OnDestroy {
 
   public teleportToPlayer(playerId: number): void {
     skyrimtogether.teleportToPlayer(playerId);
+  }
+
+  /**
+   * Ask a party member for the books on their shelves at home.
+   */
+  public requestShelves(playerId: number): void {
+    skyrimtogether.requestShelves(playerId);
   }
 
   /**
@@ -600,6 +613,10 @@ export class ClientService implements OnDestroy {
 
   private onPartyOptions(map: boolean, steps: boolean, anywhere: boolean) {
     this.zone.run(() => this.partyOptionsChange.next({ map, steps, anywhere }));
+  }
+
+  private onShowShelves(playerId: number, homes: ShelfHome[], missing: number) {
+    this.zone.run(() => this.shelvesChange.next({ playerId, homes, missing }));
   }
 
   private onPartyCreated() {

@@ -14,6 +14,7 @@ namespace GardnerPlayer
     internal sealed class Session : IDisposable
     {
         private const int Port = 10578;
+        private const string InvitePrefix = "CD2100";
         private const string ClientExe = "SkyrimTogether.exe";
         private const string RunnerExe = "SkyrimTogetherServer.exe";
         private readonly object gate = new object();
@@ -80,7 +81,7 @@ namespace GardnerPlayer
                 throw new ArgumentException("Enter this PC's private IPv4 address, without a port.");
             var bytes = new byte[16];
             using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes);
-            return "CD262|" + address + "|" + BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
+            return InvitePrefix + "|" + address + "|" + BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
         }
 
         private static bool Hex(string value, int length)
@@ -91,8 +92,8 @@ namespace GardnerPlayer
         private static string[] ParseInvite(string invite)
         {
             string[] parts = invite == null || invite.Length > 80 ? new string[0] : invite.Trim().Split('|');
-            if (parts.Length != 3 || parts[0] != "CD262" || !PrivateAddress(parts[1]) || !Hex(parts[2], 32))
-                throw new ArgumentException("Use a complete CD v2.6.2 invite for a private network.");
+            if (parts.Length != 3 || parts[0] != InvitePrefix || !PrivateAddress(parts[1]) || !Hex(parts[2], 32))
+                throw new ArgumentException("Use a complete CD v2.10.0 invite from a host on your private network.");
             return parts;
         }
 
@@ -175,7 +176,10 @@ namespace GardnerPlayer
             var settings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) {
                 { "GameServer:uPort", "10578" }, { "GameServer:uMaxPlayerCount", "3" },
                 { "GameServer:sPassword", "" }, { "GameServer:sAdminPassword", "" },
-                { "LiveServices:bAnnounceServer", "false" }, { "Gardner:uLabLifetimeSeconds", "0" }
+                { "LiveServices:bAnnounceServer", "false" }, { "Gardner:uLabLifetimeSeconds", "0" },
+                { "Gardner:bSeparateWorlds", "true" }, { "Gardner:bSharePartyQuests", "true" },
+                { "Gameplay:bAutoPartyJoin", "false" }, { "Gameplay:bSyncPlayerHomes", "false" },
+                { "Gameplay:bEnableXpSync", "false" }, { "general:bConsole", "false" }
             };
             string[] lines = File.ReadAllLines(path);
             string section = "";

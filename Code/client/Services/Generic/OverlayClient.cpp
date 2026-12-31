@@ -5,10 +5,13 @@
 
 #include <Services/OverlayClient.h>
 #include <Services/QuestService.h>
+#include <Services/HelpService.h>
 #include <Gardner/SessionBoundary.h>
 #include <Services/InventoryService.h>
 #include <Services/PartyDropService.h>
+#include <Services/ShelfService.h>
 #include <Services/StepService.h>
+#include <Services/MissionService.h>
 #include <Services/TransportService.h>
 #include <Gardner/LabPolicy.h>
 
@@ -83,6 +86,8 @@ bool OverlayClient::OnProcessMessageReceived(CefRefPtr<CefBrowser> browser, CefR
         }
         else if (eventName == "teleportToPlayer")
             ProcessTeleportMessage(eventArgs);
+        else if (eventName == "requestShelves")
+            ProcessShelvesMessage(eventArgs);
         else if (eventName == "toggleDebugUI")
             ProcessToggleDebugUI();
         else if (eventName == "openPlayGuide")
@@ -136,6 +141,26 @@ void OverlayClient::ProcessChatMessage(CefRefPtr<CefListValue> aEventArgs)
     if (contents == "/take")
     {
         World::Get().GetRunner().Queue([] { World::Get().ctx().at<PartyDropService>().Take(true); });
+        return;
+    }
+    if (contents == "/missions" || contents.starts_with("/missions "))
+    {
+        const auto session = Gardner::g_boundary.Capture();
+        World::Get().GetRunner().Queue([contents, session]
+        {
+            if (Gardner::g_boundary.Current(session))
+                World::Get().ctx().at<MissionService>().Command(contents);
+        });
+        return;
+    }
+    if (contents == "/stuck")
+    {
+        const auto session = Gardner::g_boundary.Capture();
+        World::Get().GetRunner().Queue([session]
+        {
+            if (Gardner::g_boundary.Current(session))
+                World::Get().ctx().at<HelpService>().Answer();
+        });
         return;
     }
     if (contents == "/queststeps" || contents == "/questsanywhere")
@@ -201,6 +226,17 @@ void OverlayClient::ProcessTeleportMessage(CefRefPtr<CefListValue> aEventArgs)
     {
         if (Gardner::g_boundary.Current(session) && Gardner::Travel::Clock::now() - sent < std::chrono::seconds(1))
             World::Get().GetOverlayService().RequestTeleport(target);
+    });
+}
+
+void OverlayClient::ProcessShelvesMessage(CefRefPtr<CefListValue> aEventArgs)
+{
+    if (!aEventArgs->GetSize() || aEventArgs->GetInt(0) <= 0)
+        return;
+    World::Get().GetRunner().Queue([target = static_cast<uint32_t>(aEventArgs->GetInt(0)), session = Gardner::g_boundary.Capture()]
+    {
+        if (Gardner::g_boundary.Current(session))
+            World::Get().ctx().at<ShelfService>().Ask(target);
     });
 }
 

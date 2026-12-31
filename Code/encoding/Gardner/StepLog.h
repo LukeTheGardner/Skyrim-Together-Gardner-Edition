@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,6 +37,9 @@ template <class Step> struct StepLog
     {
         std::string Name; // A member may leave and come back under another number.
         Step What;
+        // Only the live report path may stamp these. Legacy name matching can
+        // still serve its original purpose, but never authorizes a recall.
+        uint64_t RecallMembership{}, RecallEpoch{};
     };
 
     void Add(std::string_view aName, const Step& acStep) noexcept

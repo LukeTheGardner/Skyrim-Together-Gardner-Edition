@@ -4,6 +4,7 @@
 
 #include <Gardner/Edition.h>
 #include <Services/OverlayService.h>
+#include <Services/HomeService.h>
 
 #include <OverlayApp.hpp>
 
@@ -19,6 +20,7 @@
 #include <Services/MapService.h>
 #include <Services/PapyrusService.h>
 #include <Services/StepService.h>
+#include <Services/MissionService.h>
 #include <Services/StoryService.h>
 #include <Services/TransportService.h>
 
@@ -37,6 +39,7 @@
 #include <Messages/NotifyPlayerHealthUpdate.h>
 
 #include <Structs/GridCellCoords.h>
+#include <Gardner/GeneratedGates.h>
 #include <Gardner/GeneratedPlaces.h>
 #include <Gardner/Homes.h>
 
@@ -309,6 +312,12 @@ bool OpenedByOwnStory(uint32_t aCell, uint32_t aWorld) noexcept
     return Gardner::Opened(Gardner::Places::Closed, Gardner::Places::Checks, aCell, aWorld, ReadOwnQuest);
 }
 
+// Whether this player's own story lets nobody go from here
+bool IsNeededIn(const TESObjectCELL* apCell) noexcept
+{
+    return Gardner::Needed(Gardner::Places::Held, Gardner::Places::Checks, apCell->formID, apCell->worldspace ? apCell->worldspace->formID : 0, ReadOwnQuest);
+}
+
 // Tells a player what keeps them where they are, or nothing if they can leave.
 const char* ReasonToStay(PlayerCharacter* apPlayer) noexcept
 {
@@ -319,7 +328,7 @@ const char* ReasonToStay(PlayerCharacter* apPlayer) noexcept
     const void* pTravel = World::Get().ctx().at<PapyrusService>().Get("Game", "IsFastTravelControlsEnabled");
 
     Gardner::Departure from;
-    from.Needed = Gardner::Needed(Gardner::Places::Held, Gardner::Places::Checks, cell, world, ReadOwnQuest);
+    from.Needed = IsNeededIn(pCell);
     from.Scene = (pScene && pScene->isPlaying) || !BSInputEnableManager::IsMovementControlsEnabled();
     from.Fight = apPlayer->IsInCombat();
     from.Forbidden = pTravel && !GlobalPapyrusFunction<bool>(pTravel)();
@@ -345,10 +354,22 @@ Gardner::Spot SpotIn(const TESObjectCELL* apCell, const NiPoint3& acPosition) no
 int32_t FareFrom(PlayerCharacter* apPlayer) noexcept
 {
     const auto* pCell = apPlayer->parentCell;
-    if (auto* pKey = TESForm::GetById(Gardner::TownHomeKey(pCell->formID)); pKey && !apPlayer->GetItemCountInInventory(pKey))
+    if (auto* pKey = TESForm::GetById(Gardner::HomeKey(pCell->formID)); pKey && !apPlayer->GetItemCountInInventory(pKey))
         return 0;
     return Gardner::Stranded(Gardner::Places::Closed, Gardner::Places::Checks, pCell->formID, pCell->worldspace ? pCell->worldspace->formID : 0, ReadOwnQuest) ?
                0 : Gardner::Travel::kFare;
+}
+
+// Whether this player stands at a door where a journey into their own part of a quest has ended, or could have. From there the way on
+// costs nothing. A save that was made there knows nothing of what has been paid.
+template <class Asks> bool IsAtOwnDoor(const PlayerCharacter* apPlayer, Asks&& acAsks) noexcept
+{
+    const Gardner::Gate::Point at{apPlayer->position.x, apPlayer->position.y, apPlayer->position.z};
+    return std::any_of(std::begin(Gardner::Gates::Boxes), std::end(Gardner::Gates::Boxes), [&](const Gardner::Gate& acGate)
+    {
+        return acGate.IsAtDoor(apPlayer->parentCell->formID, at) && acAsks(acGate) &&
+               (ReadOwnQuest({acGate.Quest, 0, 1, Gardner::Story::Fact::Running}) || acGate.Waits(Gardner::Gates::Checks, ReadOwnQuest));
+    });
 }
 
 // To the other end of the same room is no journey. Somebody may only stand behind a gate.
@@ -356,6 +377,20 @@ int32_t FareFrom(PlayerCharacter* apPlayer) noexcept
 bool IsNear(const PlayerCharacter* apPlayer, const uint32_t aCell, const uint32_t aWorld, const glm::vec3& acPosition) noexcept
 {
     return SpotIn(apPlayer->parentCell, apPlayer->position).Away({aWorld ? aWorld : aCell, acPosition.x, acPosition.y, acPosition.z}) < 1024.f * 1024.f;
+}
+
+// The box that this player's own quests still wait for on the way to a spot, or nothing
+template <class Asks> const Gardner::Gate* FindGate(const uint32_t aCell, const glm::vec3& acPosition, Asks&& acAsks) noexcept
+{
+    return Gardner::GateBefore(Gardner::Gates::Boxes, Gardner::Gates::Checks, Gardner::Gates::Rooms, aCell, {acPosition.x, acPosition.y, acPosition.z}, ReadOwnQuest, acAsks);
+}
+
+// The same, if a journey from here had better end at the door in front of it. Whoever is behind that door already goes straight to the friend.
+const Gardner::Gate* FindEntry(const uint32_t aFrom, const uint32_t aCell, const glm::vec3& acPosition, const Gardner::Entries& acEntries,
+                               const Gardner::Travel::Time aNow) noexcept
+{
+    return FindGate(aCell, acPosition, [&](const Gardner::Gate& acGate)
+    { return acGate.HasDoor && acGate.Room != aFrom && !acGate.IsBehind(Gardner::Gates::Rooms, aFrom) && !acEntries.Doors.Has(acGate, aNow) && OpenedByOwnStory(acGate.Room, 0); });
 }
 
 // Tells a player that they can't pay for the way, or nothing if they can.
@@ -378,6 +413,7 @@ void OverlayService::WatchTravel() noexcept
     const auto state = m_travel.Poll(Gardner::Travel::Clock::now(), stand, Gardner::g_boundary.Capture());
     if (state == Travel::Result::Timeout)
     {
+        m_world.ctx().at<HomeService>().GiveUp();
         SendSystemMessage("Teleport could not be confirmed. Wait until both players have loaded and try once.");
         spdlog::info("Gardner travel timed out");
     }
@@ -395,11 +431,81 @@ void OverlayService::WatchTravel() noexcept
                 spdlog::warn("Gardner travel could not confirm the payment. No retry.");
         }
         m_world.ctx().at<AutosaveService>().Note();
+        NoteArrival();
     }
+}
+
+std::string OverlayService::PartOf(const Gardner::Gate& acGate) const noexcept
+{
+    const char* pName = m_world.ctx().at<StepService>().NameInJournal(acGate.Quest);
+    return pName ? fmt::format("Your own part of \"{}\"", pName) : std::string("Your own story");
+}
+
+// Says once why a journey ends at a door
+void OverlayService::NoteArrival() noexcept
+{
+    const auto now = Gardner::Travel::Clock::now();
+    if (const auto* pGate = std::exchange(m_pGate, nullptr))
+    {
+        m_entries.Arrive(*pGate, m_friend, now);
+        m_gateSeen = {pGate, now + 5s};
+        // Some of these places let nobody go before the story is over.
+        const bool stays = IsNeededIn(PlayerCharacter::Get()->parentCell);
+        SendSystemMessage(PartOf(*pGate) + (stays ? " begins at this door. Your friend is further in, and from here on you walk."
+                                                  : " begins at this door. Walk in to play it yourself. When you travel to your friend once more, the rest of the way is free."));
+        spdlog::info("Gardner travel ended at the door for stage {} of quest {:X}", pGate->Stage, pGate->Quest);
+        return;
+    }
+    m_entries.End();
+    m_lookAt = now + 5s; // Some quests only begin with the arrival.
+}
+
+// Says once what the player's own quest still wants from the way that a journey has left out
+void OverlayService::LookForMissed(const PlayerCharacter* apPlayer) noexcept
+{
+    const auto now = Gardner::Travel::Clock::now();
+    m_lookAt = {};
+    const auto* pMissed = FindGate(apPlayer->parentCell->formID, glm::vec3(apPlayer->position), [&](const Gardner::Gate& acGate) { return !m_entries.Hints.Has(acGate, now); });
+    if (!pMissed)
+        return;
+    m_entries.Hints.Note(*pMissed, now);
+    SendSystemMessage(PartOf(*pMissed) + " still waits on the way in from the entrance. Walk that way once when you are ready.");
+    spdlog::info("Gardner travel left out stage {} of quest {:X}", pMissed->Stage, pMissed->Quest);
+}
+
+String OverlayService::FriendName(const uint32_t aPlayer) const noexcept
+{
+    const auto& players = m_world.GetPartyService().GetPlayers();
+    const auto it = players.find(aPlayer);
+    return it == players.end() ? String{} : it->second;
+}
+
+void OverlayService::WatchGate() noexcept
+{
+    // Another save has not been at any of these doors, also if it was loaded without a connection.
+    if (const uint64_t load = Gardner::g_boundary.Load(); std::exchange(m_load, load) != load)
+    {
+        m_pGate = nullptr;
+        m_gateSeen = {};
+        m_entries = {};
+        m_lookAt = {};
+    }
+    const bool due = m_lookAt != Gardner::Travel::Time{} && Gardner::Travel::Clock::now() >= m_lookAt;
+    if (auto* pPlayer = PlayerCharacter::Get(); (m_entries.pBox || due) && !m_travel.Pending && !m_travel.Destination && ReadyForTravel(pPlayer))
+    {
+        m_entries.Walk(pPlayer->parentCell->formID);
+        if (due)
+            LookForMissed(pPlayer);
+    }
+    if (!m_gateSeen.first || Gardner::Travel::Clock::now() < m_gateSeen.second)
+        return;
+    const auto* pGate = std::exchange(m_gateSeen.first, nullptr);
+    spdlog::info("Stage {} of quest {:X} {} some seconds after the arrival at its door", pGate->Stage, pGate->Quest, pGate->Waits(Gardner::Gates::Checks, ReadOwnQuest) ? "still waits" : "is through");
 }
 
 void OverlayService::OnUpdate(const UpdateEvent&) noexcept
 {
+    WatchGate();
     WatchTravel();
     RunDebugDataUpdates();
     RunPlayerHealthUpdates();
@@ -419,6 +525,9 @@ void OverlayService::OnConnectedEvent(const ConnectedEvent& acEvent) noexcept
 void OverlayService::OnDisconnectedEvent(const DisconnectedEvent& acEvent) noexcept
 {
     m_travel.Reset();
+    // What is paid stays paid if only the line was lost.
+    m_pGate = nullptr;
+    m_gateSeen = {};
     auto pArguments = CefListValue::Create();
     pArguments->SetBool(0, acEvent.Returns);
     m_pOverlay->ExecuteAsync("disconnect", pArguments);
@@ -470,9 +579,6 @@ void OverlayService::OnPlayerComponentRemoved(entt::registry& aRegistry, entt::e
 
 void OverlayService::OnChatMessageReceived(const NotifyChatMessageBroadcast& acMessage) noexcept
 {
-    if (acMessage.MessageType == kSystemMessage && acMessage.ChatMessage.starts_with("Gardner session ends in ") &&
-        m_transport.IsOnline() && PlayerCharacter::Get())
-        Utils::ShowHudMessage(acMessage.ChatMessage);
     if (!m_pOverlay)
         return;
 
@@ -542,7 +648,7 @@ void OverlayService::OnPlayerCellChanged(const NotifyPlayerCellChanged& acMessag
     m_pOverlay->ExecuteAsync("setCell", pArguments);
 }
 
-void OverlayService::RequestTeleport(uint32_t aTarget) noexcept
+void OverlayService::RequestTeleport(uint32_t aTarget, const bool aAtTheDoor) noexcept
 {
     if (!m_transport.IsConnected() || !aTarget || aTarget == m_transport.GetLocalPlayerId())
         return;
@@ -561,7 +667,10 @@ void OverlayService::RequestTeleport(uint32_t aTarget) noexcept
     const auto* pFriend = m_world.GetCharacterService().ResolveRemotePlayer(aTarget);
     const auto* pThere = pFriend ? pFriend->parentCell : nullptr;
     const bool beside = pThere && IsNear(player, pThere->formID, pThere->worldspace ? pThere->worldspace->formID : 0, pFriend->position);
-    if (const auto poor = TooPoor(player, beside ? 0 : FareFrom(player)); !poor.empty())
+    const bool atTheDoor = aAtTheDoor || m_world.ctx().at<HomeService>().IsUnderThisRoof(aTarget);
+    // Where the friend is comes with the answer.
+    const bool goesOn = m_entries.GoesOn(FriendName(aTarget).c_str(), player->parentCell->formID) || IsAtOwnDoor(player, [](const Gardner::Gate&) { return true; });
+    if (const auto poor = TooPoor(player, beside || atTheDoor || goesOn ? 0 : FareFrom(player)); !poor.empty())
     {
         SendSystemMessage(poor);
         spdlog::info("Gardner travel not requested, not enough gold");
@@ -572,6 +681,9 @@ void OverlayService::RequestTeleport(uint32_t aTarget) noexcept
     request.Ticket = m_travel.Begin(Gardner::Travel::Clock::now(), player->parentCell->formID, Gardner::g_boundary.Capture());
     if (!request.Ticket)
         return;
+    m_travelTo = aTarget;
+    m_friend = FriendName(aTarget);
+    m_atTheDoor = atTheDoor;
     if (!m_transport.Send(request))
     {
         m_travel.Reset();
@@ -589,10 +701,10 @@ void OverlayService::OnNotifyTeleport(const NotifyTeleport& acMessage) noexcept
     if (!m_transport.IsConnected() || !m_travel.Consume(now, acMessage.Ticket, origin, session))
         return;
 
-    const auto& pos = acMessage.Position;
+    glm::vec3 pos = acMessage.Position;
     auto& mods = m_world.GetModSystem();
-    const uint32_t cellId = acMessage.CellId ? mods.GetGameId(acMessage.CellId) : 0;
-    const uint32_t worldId = acMessage.WorldSpaceId ? mods.GetGameId(acMessage.WorldSpaceId) : 0;
+    uint32_t cellId = acMessage.CellId ? mods.GetGameId(acMessage.CellId) : 0;
+    uint32_t worldId = acMessage.WorldSpaceId ? mods.GetGameId(acMessage.WorldSpaceId) : 0;
     if (!cellId || (acMessage.WorldSpaceId && !worldId) || !Gardner::ValidPose(pos.x, pos.y, pos.z, 0.f, 0.f, 0.f))
     {
         SendSystemMessage("Destination unavailable. Wait for the other player to finish loading.");
@@ -608,17 +720,45 @@ void OverlayService::OnNotifyTeleport(const NotifyTeleport& acMessage) noexcept
     }
     if (!OpenedByOwnStory(cellId, worldId))
     {
-        SendSystemMessage("Only your own story can take you to that place.");
+        if (!worldId && (cellId == 0x3D35A || cellId == 0xC5AA0) && m_world.ctx().at<StepService>().NameInJournal(0x2154F))
+            SendSystemMessage("Check your own Dampened Spirits journal. Talk to Mallus and take Sabjorn's job before joining underground. /missions TG03 checks your keys and poison.");
+        else
+            SendSystemMessage("Only your own story can take you to that place.");
         spdlog::info("Gardner travel declined a place that the own story has not opened");
         return;
     }
+    if (m_world.ctx().at<MissionService>().WarnTravel(m_travelTo, cellId, worldId, pos.x, pos.y))
+    {
+        m_travel.Earliest = {};
+        return;
+    }
+    // Straight on would leave out the very thing that waits behind this door. Whoever wants that asks once more.
+    const Gardner::Gate::Point here{player->position.x, player->position.y, player->position.z};
+    if (const auto* pBox = FindGate(cellId, pos, [&](const Gardner::Gate& acGate)
+        { return acGate.HasDoor && acGate.Room == origin && !m_entries.Hints.Has(acGate, now) && (&acGate == m_entries.pBox || acGate.IsAtDoor(origin, here)); }))
+    {
+        m_entries.Hints.Note(*pBox, now);
+        SendSystemMessage("Your own part still waits a few steps in from this door. Walk in first, or travel once more to go on without it.");
+        m_travel.Earliest = {}; // The next click may come at once.
+        spdlog::info("Gardner travel waits for stage {} of quest {:X}", pBox->Stage, pBox->Quest);
+        return;
+    }
     // The gold can have gone since the click as well.
-    const int32_t fare = IsNear(player, cellId, worldId, pos) ? 0 : FareFrom(player);
+    // The friend may have left the home meanwhile, and then this is a journey like any other.
+    const int32_t fare = IsNear(player, cellId, worldId, pos) || (m_atTheDoor && Gardner::PersonalHome(cellId)) || m_entries.GoesOn(m_friend.c_str(), origin) ||
+                                 IsAtOwnDoor(player, [&](const Gardner::Gate& acGate) { return acGate.Leads(Gardner::Gates::Rooms, cellId, {pos.x, pos.y, pos.z}); }) ? 0 : FareFrom(player);
     if (const auto poor = TooPoor(player, fare); !poor.empty())
     {
         SendSystemMessage(poor);
         spdlog::info("Gardner travel not started, not enough gold");
         return;
+    }
+    m_pGate = FindEntry(origin, cellId, pos, m_entries, now);
+    if (m_pGate)
+    {
+        cellId = m_pGate->Room;
+        worldId = 0;
+        pos = {m_pGate->Door.X, m_pGate->Door.Y, m_pGate->Door.Z};
     }
 
     auto* cell = Cast<TESObjectCELL>(TESForm::GetById(cellId));
@@ -626,7 +766,7 @@ void OverlayService::OnNotifyTeleport(const NotifyTeleport& acMessage) noexcept
     {
         if (auto* space = Cast<TESWorldSpace>(TESForm::GetById(worldId)))
         {
-            const auto grid = GridCellCoords::CalculateGridCellCoords(pos);
+            const auto grid = GridCellCoords::CalculateGridCellCoords(pos.x, pos.y);
             cell = space->LoadCell(grid.X, grid.Y);
         }
     }
@@ -638,8 +778,13 @@ void OverlayService::OnNotifyTeleport(const NotifyTeleport& acMessage) noexcept
         return;
     }
     const glm::vec3 delta = glm::vec3(pos) - glm::vec3(player->position);
+    auto& homes = m_world.ctx().at<HomeService>();
+    const bool apart = homes.IsApart(cellId, m_travelTo);
+    homes.Visit(cellId, m_travelTo);
     if (cell == player->parentCell && glm::dot(delta, delta) < 96.f * 96.f)
     {
+        if (apart) // They stood on the same spot, each in their own home.
+            return;
         SendSystemMessage("You are already next to that player.");
         return;
     }
@@ -648,6 +793,7 @@ void OverlayService::OnNotifyTeleport(const NotifyTeleport& acMessage) noexcept
     // the target's feet. No second correction or blind retry on a slow cell load.
     NiPoint3 arrival = pos;
     arrival.z += 4.f;
+    m_lookAt = {}; // Only the last journey counts.
     m_travel.Moving(now, cellId, SpotIn(player->parentCell, player->position), SpotIn(cell, arrival), fare);
     spdlog::info("Gardner travel started");
     player->MoveTo(cell, arrival);

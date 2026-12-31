@@ -4,6 +4,8 @@
 #include <Components.h>
 #include <Gardner/Furniture.h>
 
+#include <Forms/TESObjectCELL.h>
+#include <Forms/TESWorldSpace.h>
 #include <AI/AIProcess.h>
 #include <Misc/MiddleProcess.h>
 
@@ -40,6 +42,19 @@ void InterpolationSystem::Update(Actor* apActor, InterpolationComponent& aInterp
 {
     auto& clock = aInterpolationComponent.Clock;
     const double cDeltaTime = clock.Advance(aNow);
+
+    // Also while there is nothing to show yet, or nothing any more
+    auto& away = aInterpolationComponent.SentAway;
+    const uint32_t cSpace = apActor && apActor->parentCell ? (apActor->GetWorldSpace() ? apActor->GetWorldSpace()->formID : apActor->parentCell->formID) : 0;
+    if (apActor && !apActor->GetExtension()->IsPlayer())
+    {
+        const auto before = away;
+        const auto order = apActor->GetExtension()->MoveQueue.Take();
+        away.Hear(order, aNow);
+        if (away.Known != before.Known || away.Doubt != before.Doubt || away.Since != before.Since)
+            spdlog::info("Move {} of copy {:X}: this save has another place {}, {} {} {} in {:X}, sent back {}, shown in {:X}", order.Number, apActor->formID,
+                         away.Known, away.X, away.Y, away.Z, away.Space, away.Doubt, away.ShownSpace);
+    }
 
     auto& movements = aInterpolationComponent.TimePoints;
 
@@ -120,6 +135,11 @@ void InterpolationSystem::Update(Actor* apActor, InterpolationComponent& aInterp
     if (!apActor)
         return;
 
+    const bool knew = away.Known;
+    away.Look(apActor->position.x, apActor->position.y, apActor->position.z, cSpace, aNow);
+    if (away.Known && !knew)
+        spdlog::info("This save has another place for copy {:X}: {} {} {} in {:X}", apActor->formID, away.X, away.Y, away.Z, away.Space);
+
     // Let a stable furniture animation control the root between fresh samples.
     // Continual rotation and controller resets fight the smith's hammer stroke.
     const auto pose = Gardner::ReadPose(second.Variables);
@@ -138,10 +158,12 @@ void InterpolationSystem::Update(Actor* apActor, InterpolationComponent& aInterp
         if (aInterpolationComponent.StationTick != second.Tick)
             apActor->LoadAnimationVariables(second.Variables);
         aInterpolationComponent.StationTick = second.Tick;
+        away.Show(second.Position.x, second.Position.y, second.Position.z, cSpace, aNow);
         return;
     }
     aInterpolationComponent.StationTick = 0;
     apActor->ForcePosition(aInterpolationComponent.Position);
+    away.Show(aInterpolationComponent.Position.x, aInterpolationComponent.Position.y, aInterpolationComponent.Position.z, cSpace, aNow);
     const bool walking = Gardner::MovingOnFoot(second.Variables);
     auto& stride = aInterpolationComponent.Stride;
     const bool wasHeld = stride.Held;
@@ -210,7 +232,12 @@ uint64_t InterpolationSystem::GetPlaybackTick(const InterpolationComponent& acIn
 
 InterpolationComponent& InterpolationSystem::Setup(World& aWorld, const entt::entity aEntity) noexcept
 {
-    return aWorld.emplace_or_replace<InterpolationComponent>(aEntity);
+    // What this save wants of them does not depend on who runs them.
+    const auto* pFormer = aWorld.try_get<InterpolationComponent>(aEntity);
+    const auto away = pFormer ? pFormer->SentAway : Gardner::SentAway{};
+    auto& made = aWorld.emplace_or_replace<InterpolationComponent>(aEntity);
+    made.SentAway = away;
+    return made;
 }
 
 void InterpolationSystem::Clean(World& aWorld, const entt::entity aEntity) noexcept

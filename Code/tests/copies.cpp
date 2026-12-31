@@ -111,3 +111,19 @@ TEST_CASE("Creatures of other plugins stay visible, but don't die here", "[gardn
     }
     REQUIRE(PlanCopy(0x4FFFFFF, 0, false) == kAsUsual);
 }
+
+TEST_CASE("Only people whom a quest makes for the player's side belong to a squad", "[gardner.copies]")
+{
+    uint32_t last = 0;
+    for (const auto& entry : Gardner::Squads)
+    {
+        const uint32_t record = entry.Record;
+        REQUIRE(record > last);
+        last = record;
+        REQUIRE(Gardner::FindSquad(record) == &entry);
+        // They appear as they are for whoever has none of their own.
+        REQUIRE(PlanCopy(record, 0, false) == kAsUsual);
+    }
+    for (uint32_t record : {0u, 0xBD05Cu, 0xA27CBu, 0x101998u, 0x6CD5Bu, 0x20117F1u, 0x1675Cu, kBandit, kDragon, kNarfi, 0xFF000801u}) // a messenger, Beem-Ja, a hired troll, other prisoners
+        REQUIRE(!Gardner::FindSquad(record));
+}

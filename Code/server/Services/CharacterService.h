@@ -114,6 +114,7 @@ protected:
     bool OwnerFighting(entt::entity aEntity) const noexcept;
     float Distance(const Player* apPlayer, entt::entity aEntity) const noexcept;
     Gardner::Need OwnerNeed(entt::entity aEntity) const noexcept;
+    Gardner::Errand OwnerErrand(entt::entity aEntity) const noexcept;
     Player* Attacked(entt::entity aEntity) const noexcept;
     void SettleNeeds(entt::entity aEntity) const noexcept;
     void Adopt(entt::entity aEntity, const AssignCharacterRequest& acMessage) const noexcept;

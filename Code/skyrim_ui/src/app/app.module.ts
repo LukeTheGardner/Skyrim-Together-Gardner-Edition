@@ -16,6 +16,7 @@ import { DisconnectComponent } from './components/disconnect/disconnect.componen
 import { DropdownOptionComponent } from './components/dropdown/dropdown-option.component';
 import { DropdownComponent } from './components/dropdown/dropdown.component';
 import { ErrorComponent } from './components/error/error.component';
+import { FriendShelvesComponent } from './components/friend-shelves/friend-shelves.component';
 import { GroupComponent } from './components/group/group.component';
 import { LoadingComponent } from './components/loading/loading.component';
 import { NotificationPopupContainerComponent } from './components/notification-popup-container/notification-popup-container.component';
@@ -55,6 +56,7 @@ import { TranslocoRootModule } from './transloco-root.module';
     DropdownComponent,
     DropdownOptionComponent,
     ErrorComponent,
+    FriendShelvesComponent,
     GroupComponent,
     LoadingComponent,
     NotificationPopupComponent,

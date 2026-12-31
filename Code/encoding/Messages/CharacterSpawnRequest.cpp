@@ -23,6 +23,7 @@ void CharacterSpawnRequest::SerializeRaw(TiltedPhoques::Buffer::Writer& aWriter)
     Serialization::WriteBool(aWriter, IsPlayer);
     Serialization::WriteBool(aWriter, IsWeaponDrawn);
     Serialization::WriteBool(aWriter, IsPlayerSummon);
+    Serialization::WriteBool(aWriter, IsDragon);
     Serialization::WriteBool(aWriter, StandIn);
     StandsFor.Serialize(aWriter);
     Serialization::WriteVarInt(aWriter, RiderId);
@@ -69,6 +70,7 @@ void CharacterSpawnRequest::DeserializeRaw(TiltedPhoques::Buffer::Reader& aReade
     IsPlayer = Serialization::ReadBool(aReader);
     IsWeaponDrawn = Serialization::ReadBool(aReader);
     IsPlayerSummon = Serialization::ReadBool(aReader);
+    IsDragon = Serialization::ReadBool(aReader);
     StandIn = Serialization::ReadBool(aReader);
     StandsFor.Deserialize(aReader);
     RiderId = Serialization::ReadVarInt(aReader) & 0xFFFFFFFF;

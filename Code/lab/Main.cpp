@@ -321,6 +321,8 @@ struct Peer final : Client
                 Report("standin", msg.ServerId, msg.BaseId.BaseId);
             if (msg.StandsFor)
                 Report("stands_for", msg.ServerId, msg.StandsFor.BaseId, msg.BaseId.BaseId);
+            if (msg.IsDragon)
+                Report("dragon", msg.ServerId);
             if (msg.Beside)
                 Report("beside", msg.ServerId, msg.StandsFor.BaseId);
             if (msg.MadeFrom)
@@ -370,6 +372,34 @@ struct Peer final : Client
                     stages += ' ' + std::to_string(stage);
             }
             Report("step", msg.PlayerId, msg.Step.Quest.BaseId, msg.Step.Speaker.BaseId, msg.Step.Accepted + 2 * msg.Far + 4 * msg.Old + 8 * msg.Step.Loaded + 16 * msg.Again + 32 * msg.Step.Round, stages);
+            break;
+        }
+        case NotifyOwnWords::Opcode:
+        {
+            const auto& msg = static_cast<const NotifyOwnWords&>(*pMsg);
+            Report("words", msg.PlayerId, msg.Talk.Quest.BaseId, msg.Talk.Speaker.BaseId, msg.Talk.Before, msg.Talk.Stage, msg.Talk.Said.empty() ? "-" : msg.Talk.Said.c_str());
+            break;
+        }
+        case NotifyMissionSync::Opcode:
+        {
+            const auto& msg = static_cast<const NotifyMissionSync&>(*pMsg);
+            for (const auto& row : msg.Frame.Rows)
+            {
+                std::string text;
+                for (const auto* pList : {&row.Done, &row.Goals})
+                {
+                    text += pList == &row.Goals ? " |" : "";
+                    for (const auto value : *pList)
+                        text += ' ' + std::to_string(value);
+                }
+                Report("journal", msg.PlayerId, msg.Recipient, msg.Frame.Epoch, msg.Frame.Sequence, row.Quest.BaseId, row.Current, row.Flags, text);
+            }
+            break;
+        }
+        case NotifyMissionRecall::Opcode:
+        {
+            const auto& msg = static_cast<const NotifyMissionRecall&>(*pMsg);
+            Report("recalled", msg.PlayerId, msg.Nonce, msg.Step.Quest.BaseId, msg.Step.Speaker.BaseId, msg.Step.Since.empty() ? 0 : msg.Step.Since.front(), msg.Step.Before.size());
             break;
         }
         case NotifyPlayerRespawn::Opcode: Report("debit", static_cast<const NotifyPlayerRespawn&>(*pMsg).GoldLost); break;
@@ -767,6 +797,13 @@ struct Peer final : Client
         {
             EnterInteriorCellRequest msg;
             in >> msg.CellId.BaseId;
+            // Whether it is this player's own home, whom they visit there, and whether they have done so since before this room
+            if (!in.eof())
+                in >> msg.Own;
+            if (!in.eof())
+                in >> msg.Host;
+            if (!in.eof())
+                in >> msg.Stays;
             Emit(msg);
         }
         else if (op == "mount")
@@ -894,7 +931,9 @@ struct Peer final : Client
                 gold.Count = 777;
             }
             msg.Need = m_need;
+            msg.Errand = m_errand;
             msg.Apart = m_apart;
+            msg.Settled = m_settled;
             msg.Along = m_along;
             msg.Outlasts = m_outlasts;
             msg.IsDragon = m_dragon;
@@ -970,6 +1009,13 @@ struct Peer final : Client
                 in >> outlasts >> m_dragon;
             m_outlasts = static_cast<Gardner::Outlasts>(outlasts);
         }
+        else if (op == "errand") // What the quests of this save want of everybody whom they need from now on: a number, and whether they talk or play a scene.
+        {                         // Then, if it matters, whether their own one has been there for a while.
+            in >> m_errand.Task >> m_errand.Own;
+            m_settled = false;
+            if (!in.eof())
+                in >> m_settled;
+        }
         else if (op == "needs") // Everybody this player's save needs, as pairs of a number and a reason.
         {
             RequestNpcNeeds msg;
@@ -978,6 +1024,9 @@ struct Peer final : Client
             while (in >> id >> need)
                 msg.Needs[id] = static_cast<Gardner::Need>(need);
             in.clear();
+            for (const auto& [who, need] : msg.Needs)
+                if (need == Gardner::Need::Story && m_errand.Task)
+                    msg.Errands[who] = m_errand;
             msg.Attacks = m_attacks;
             msg.Facing = m_facing;
             msg.Along = m_companions;
@@ -1008,6 +1057,36 @@ struct Peer final : Client
             while (in >> stage)
                 (step.Before.size() < before ? step.Before : step.Since).push_back(stage);
             in.clear();
+            Emit(msg);
+        }
+        else if (op == "words") // A talk that counts for nobody else: which quest, with whom, from which stage to which, what was said, - for nothing.
+        {
+            RequestOwnWords msg;
+            std::string said;
+            in >> msg.Talk.Quest.BaseId >> msg.Talk.Speaker.BaseId >> msg.Talk.Before >> msg.Talk.Stage >> said;
+            msg.Talk.Said = said == "-" ? "" : said.c_str();
+            Emit(msg);
+        }
+        else if (op == "journal") // How far a quest is: own membership, epoch, page, age in ms, quest, flags, how many stages, all of them, open goals.
+        {
+            RequestMissionSync msg;
+            auto& row = msg.Frame.Rows.emplace_back();
+            uint64_t age{};
+            size_t done{};
+            in >> msg.Frame.Membership >> msg.Frame.Epoch >> msg.Frame.Sequence >> age >> row.Quest.BaseId >> row.Flags >> done;
+            msg.Frame.Observed = GetClock().GetCurrentTick() - age;
+            uint16_t value{};
+            while (in >> value)
+                (row.Done.size() < done ? row.Done : row.Goals).push_back(value);
+            in.clear();
+            row.Current = row.Done.empty() ? 0 : row.Done.back();
+            Emit(msg);
+        }
+        else if (op == "recall") // Asks for the words of a friend once more: own membership and epoch, theirs, their number, a new number, quest, stage.
+        {
+            RequestMissionRecall msg;
+            in >> msg.Membership >> msg.Epoch >> msg.PeerMembership >> msg.PeerEpoch >> msg.PlayerId >> msg.Nonce >> msg.Quest.BaseId >> msg.Stage;
+            msg.Observed = GetClock().GetCurrentTick();
             Emit(msg);
         }
         else if (op == "companions") // Who of its own ones travels with this player. It goes out with every later list of needs.
@@ -1490,6 +1569,8 @@ private:
     uint32_t m_calls{};
     bool m_assigned{}, m_paused{};
     Gardner::Need m_need{};
+    Gardner::Errand m_errand{};
+    bool m_settled{};
     TiltedPhoques::Map<uint32_t, uint32_t> m_attacks{};
     TiltedPhoques::Map<uint32_t, uint32_t> m_facing{};
     TiltedPhoques::Map<uint32_t, float> m_carried{};

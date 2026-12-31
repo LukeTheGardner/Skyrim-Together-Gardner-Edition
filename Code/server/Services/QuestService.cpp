@@ -7,6 +7,13 @@
 #include <Messages/NotifyBounty.h>
 #include <Messages/RequestQuestStep.h>
 #include <Messages/NotifyQuestStep.h>
+#include <Messages/NotifyOwnWords.h>
+#include <Messages/RequestOwnWords.h>
+#include <Messages/NotifyMissionSync.h>
+#include <Messages/RequestMissionSync.h>
+#include <Messages/RequestMissionRecall.h>
+#include <Messages/NotifyMissionRecall.h>
+#include <Gardner/GeneratedRecall.h>
 #include <Messages/RequestEarlierSteps.h>
 #include <Messages/RequestBossWound.h>
 #include <Messages/NotifyBossWound.h>
@@ -42,7 +49,7 @@ bool Beside(const CellIdComponent& acA, const CellIdComponent& acB) noexcept
     if (!acA || !acB || acA.WorldSpaceId != acB.WorldSpaceId)
         return false;
     if (acA.IsInInteriorCell())
-        return acA.Cell == acB.Cell;
+        return acA.IsSameRoom(acB);
     return std::abs(acA.CenterCoords.X - acB.CenterCoords.X) <= 1 && std::abs(acA.CenterCoords.Y - acB.CenterCoords.Y) <= 1;
 }
 
@@ -97,6 +104,9 @@ QuestService::QuestService(World& aWorld, entt::dispatcher& aDispatcher)
     , m_bountyConnection(aDispatcher.sink<PacketEvent<RequestBounty>>().connect<&QuestService::OnBounty>(this))
     , m_stepConnection(aDispatcher.sink<PacketEvent<RequestQuestStep>>().connect<&QuestService::OnQuestStep>(this))
     , m_earlierConnection(aDispatcher.sink<PacketEvent<RequestEarlierSteps>>().connect<&QuestService::OnEarlierSteps>(this))
+    , m_wordsConnection(aDispatcher.sink<PacketEvent<RequestOwnWords>>().connect<&QuestService::OnOwnWords>(this))
+    , m_missionConnection(aDispatcher.sink<PacketEvent<RequestMissionSync>>().connect<&QuestService::OnMissionSync>(this))
+    , m_recallConnection(aDispatcher.sink<PacketEvent<RequestMissionRecall>>().connect<&QuestService::OnMissionRecall>(this))
     , m_woundConnection(aDispatcher.sink<PacketEvent<RequestBossWound>>().connect<&QuestService::OnBossWound>(this))
     , m_updateConnection(aDispatcher.sink<UpdateEvent>().connect<&QuestService::OnUpdate>(this))
 {
@@ -118,10 +128,7 @@ void QuestService::OnQuestStep(const PacketEvent<RequestQuestStep>& acEvent) noe
     if (!pParty || !GameServer::Get()->SharesPartyQuests() || !step.Valid())
         return;
 
-    // Two members with the same name can't be told apart later.
-    const bool unique = std::ranges::count_if(pParty->Members, [&](const Player* apMember) { return apMember->GetUsername() == acEvent.pPlayer->GetUsername(); }) == 1;
-    if (unique)
-        pParty->Told.Add(acEvent.pPlayer->GetUsername().c_str(), step);
+    RecordStep(acEvent.pPlayer, step);
     NotifyQuestStep notify;
     notify.PlayerId = acEvent.pPlayer->GetId();
     notify.Step = step;
@@ -165,6 +172,199 @@ void QuestService::OnEarlierSteps(const PacketEvent<RequestEarlierSteps>& acEven
     }
 }
 
+// A talk that everybody has to have themselves. Only whoever is there can follow at once, and it is nothing to remember for later.
+void QuestService::OnOwnWords(const PacketEvent<RequestOwnWords>& acEvent) const noexcept
+{
+    const auto* pParty = m_world.GetPartyService().GetPlayerParty(acEvent.pPlayer);
+    if (!pParty || !GameServer::Get()->SharesPartyQuests() || !acEvent.Packet.Talk.Valid())
+        return;
+    NotifyOwnWords notify;
+    notify.PlayerId = acEvent.pPlayer->GetId();
+    notify.Talk = acEvent.Packet.Talk;
+    for (auto* pMember : pParty->Members)
+        if (pMember != acEvent.pPlayer && Together(m_world, acEvent.pPlayer, pMember, kVillage))
+            pMember->Send(notify);
+}
+
+// The server vouches for the sender and the current audience only. Snapshot data is
+// never inserted into the history of eligible conversations or sent to a future member.
+void QuestService::OnMissionSync(const PacketEvent<RequestMissionSync>& acEvent) noexcept
+{
+    auto* pServer = GameServer::Get();
+    auto* pSender = acEvent.pPlayer;
+    const auto& frame = acEvent.Packet.Frame;
+    if (!pSender || !pServer->SharesPartyQuests() || !frame.Valid() ||
+        pSender->GetParty().MembershipId != frame.Membership || !pSender->GetCharacter() ||
+        m_world.GetPlayerManager().GetById(pSender->GetId()) != pSender)
+        return;
+
+    auto& parties = m_world.GetPartyService();
+    const auto* pParty = parties.GetPlayerParty(pSender);
+    if (!pParty || pParty->Members.size() < 2)
+        return;
+
+    const uint64_t now = pServer->GetTick();
+    if (!frame.Timely(now))
+        return;
+    auto& stream = m_missions[pSender->GetId()];
+    if (stream.Membership != frame.Membership)
+    {
+        stream = {};
+        stream.Membership = frame.Membership;
+        stream.Window = now;
+    }
+    if (frame.Epoch < stream.Epoch ||
+        (frame.Epoch == stream.Epoch && (frame.Sequence <= stream.Sequence || frame.Observed < stream.Observed)))
+        return;
+    // The sender cannot refresh its budget by reporting another save. Pages are
+    // independent, so the next observation can supersede a dropped one.
+    if (now >= stream.Window && now - stream.Window >= 1000)
+    {
+        stream.Window = now;
+        stream.Pages = stream.Bytes = 0;
+    }
+    const size_t bytes = frame.PayloadBytes();
+    if (stream.Pages >= 64 || stream.Bytes + bytes > 65536)
+        return;
+    ++stream.Pages;
+    stream.Bytes += bytes;
+    if (stream.Epoch != frame.Epoch)
+        stream.Nonce = 0;
+    stream.Epoch = frame.Epoch;
+    stream.Sequence = frame.Sequence;
+    stream.Observed = frame.Observed;
+
+    NotifyMissionSync notify;
+    notify.PlayerId = pSender->GetId();
+    notify.Frame = frame;
+    for (auto* pMember : pParty->Members)
+    {
+        if (!pMember || pMember == pSender || !pMember->GetCharacter() ||
+            m_world.GetPlayerManager().GetById(pMember->GetId()) != pMember || parties.GetPlayerParty(pMember) != pParty)
+            continue;
+        notify.Recipient = pMember->GetParty().MembershipId;
+        pMember->Send(notify);
+    }
+}
+
+// Add only the original dialogue report to the existing party history. Even a
+// load-only report or an ambiguous name retires the previous recall permission.
+void QuestService::RecordStep(Player* apPlayer, const Gardner::QuestStep& acStep) noexcept
+{
+    auto* party = m_world.GetPartyService().GetPlayerParty(apPlayer);
+    if (!party || !acStep.Valid())
+        return;
+    const auto& name = apPlayer->GetUsername();
+    bool repeated = false;
+    for (auto& entry : party->Told.Entries)
+    {
+        if (entry.Name != name.c_str() || entry.What.Quest != acStep.Quest)
+            continue;
+        if (acStep.Since.size() == 1 && std::binary_search(entry.What.Since.begin(), entry.What.Since.end(), acStep.Since.front()))
+            repeated = true;
+        entry.RecallMembership = entry.RecallEpoch = 0;
+    }
+    if (std::ranges::count_if(party->Members, [&](const Player* p) { return p && p->GetUsername() == name; }) != 1)
+        return;
+    party->Told.Add(name.c_str(), acStep);
+    if (repeated || name.empty() || !RecallAddress::Single(acStep) || !apPlayer->GetCharacter() ||
+        m_world.GetPlayerManager().GetById(apPlayer->GetId()) != apPlayer)
+        return;
+    const auto live = m_missions.find(apPlayer->GetId());
+    if (live == m_missions.end() || live->second.Membership != apPlayer->GetParty().MembershipId || !live->second.Epoch)
+        return;
+    // Single rejects Loaded. Add therefore appended exactly this entry.
+    auto& entry = party->Told.Entries.back();
+    entry.RecallMembership = live->second.Membership;
+    entry.RecallEpoch = live->second.Epoch;
+}
+
+// A request cannot construct a report. It can only address the last unambiguous
+// single-stage dialogue from this party and the same live teller's stream.
+void QuestService::OnMissionRecall(const PacketEvent<RequestMissionRecall>& acEvent) noexcept
+{
+    const auto& request = acEvent.Packet;
+    auto* server = GameServer::Get();
+    auto* self = acEvent.pPlayer;
+    const uint64_t now = server->GetTick();
+    if (!self || !server->SharesPartyQuests() || !request.Valid() || !request.Timely(now) ||
+        self->GetId() == request.PlayerId || self->GetParty().MembershipId != request.Membership ||
+        !self->GetCharacter() || m_world.GetPlayerManager().GetById(self->GetId()) != self)
+        return;
+    auto own = m_missions.find(self->GetId());
+    if (own == m_missions.end())
+        return;
+    auto& stream = own.value();
+    if (stream.Membership != request.Membership || stream.Epoch != request.Epoch || !MissionFrame::Timely(now, stream.Observed) ||
+        request.Nonce <= stream.Nonce || (stream.RecallAt && (now < stream.RecallAt || now - stream.RecallAt < 3000)))
+        return;
+    stream.RecallAt = now;
+    stream.Nonce = request.Nonce;
+
+    auto& parties = m_world.GetPartyService();
+    const auto* party = parties.GetPlayerParty(self);
+    auto* teller = m_world.GetPlayerManager().GetById(request.PlayerId);
+    const auto peer = m_missions.find(request.PlayerId);
+    if (!party || !teller || !teller->GetCharacter() || parties.GetPlayerParty(teller) != party ||
+        teller->GetParty().MembershipId != request.PeerMembership || peer == m_missions.end() ||
+        peer->second.Membership != request.PeerMembership || peer->second.Epoch != request.PeerEpoch ||
+        !MissionFrame::Timely(now, peer->second.Observed))
+        return;
+    const auto unique = [&](const Player* player)
+    {
+        const auto& name = player->GetUsername();
+        return !name.empty() && std::ranges::count_if(party->Members, [&](const Player* p) { return p && p->GetUsername() == name; }) == 1;
+    };
+    if (!unique(self) || !unique(teller))
+        return;
+
+    // Network slots depend on connection order. Resolve by the server's own
+    // canonical filenames before comparing against the audited game catalog.
+    const auto& mods = m_world.ctx().at<ModsComponent>().GetStandardMods();
+    constexpr const char* files[] = {"Skyrim.esm", nullptr, "dawnguard.esm", "hearthfires.esm", "dragonborn.esm"};
+    uint32_t quest{};
+    for (uint32_t i = 0; i < std::size(files); ++i)
+    {
+        if (!files[i])
+            continue;
+        const auto found = mods.find(TiltedPhoques::String(files[i]));
+        if (found != mods.end() && found->second.id == request.Quest.ModId)
+        {
+            quest = (i << 24) | request.Quest.BaseId;
+            break;
+        }
+    }
+    const auto* rule = std::ranges::find_if(Missions::Recoverable,
+        [&](const auto& candidate) { return candidate.Quest == quest && candidate.Stage == request.Stage; });
+    if (!quest || !self->HasMapMod(request.Quest.ModId) || !teller->HasMapMod(request.Quest.ModId) ||
+        rule == std::end(Missions::Recoverable))
+        return;
+
+    const auto& log = party->Told;
+    size_t match = log.Entries.size();
+    for (size_t i = 0; i < log.Entries.size(); ++i)
+    {
+        const auto& entry = log.Entries[i];
+        if (entry.Name != teller->GetUsername().c_str() || entry.What.Quest != request.Quest ||
+            !std::binary_search(entry.What.Since.begin(), entry.What.Since.end(), request.Stage))
+            continue;
+        if (match != log.Entries.size())
+            return;
+        match = i;
+    }
+    if (match == log.Entries.size() || log.HasLater(match))
+        return;
+    const auto& entry = log.Entries[match];
+    if (entry.RecallMembership != request.PeerMembership || entry.RecallEpoch != request.PeerEpoch ||
+        !RecallAddress::Single(entry.What) || !std::binary_search(entry.What.Before.begin(), entry.What.Before.end(), rule->Before) ||
+        !self->HasMapMod(entry.What.Speaker.ModId) || !teller->HasMapMod(entry.What.Speaker.ModId))
+        return;
+    NotifyMissionRecall reply;
+    static_cast<RecallAddress&>(reply) = request;
+    reply.Step = entry.What;
+    self->Send(reply);
+}
+
 // Each member fights a boss of their own. The others hear what theirs has lost.
 void QuestService::OnBossWound(const PacketEvent<RequestBossWound>& acEvent) noexcept
 {
@@ -205,7 +405,10 @@ Reason QuestService::Validate(Player* apPlayer, const Attempt& acClaim, bool aDe
 void QuestService::Depart(Player* apPlayer, bool aDisconnected) noexcept
 {
     if (apPlayer)
+    {
+        m_missions.erase(apPlayer->GetId());
         m_ledger.Depart(apPlayer->GetId(), aDisconnected && GameServer::Get()->AllowsBountyRecovery());
+    }
 }
 
 BountyLedger::Counts QuestService::GetCounts(uint32_t aPlayer) const noexcept

@@ -32,7 +32,7 @@ struct AssignCharacterRequest final : ClientMessage
     {
         return GetOpcode() == acRhs.GetOpcode() && Cookie == acRhs.Cookie && ReferenceId == acRhs.ReferenceId && FormId == acRhs.FormId && CellId == acRhs.CellId && WorldSpaceId == acRhs.WorldSpaceId && Position == acRhs.Position && Rotation == acRhs.Rotation && ChangeFlags == acRhs.ChangeFlags &&
                AppearanceBuffer == acRhs.AppearanceBuffer && FactionsContent == acRhs.FactionsContent && LatestAction == acRhs.LatestAction && FaceTints == acRhs.FaceTints && QuestContent == acRhs.QuestContent && IsDragon == acRhs.IsDragon && IsMount == acRhs.IsMount && Ridden == acRhs.Ridden && IsPlayerSummon == acRhs.IsPlayerSummon && OrdinaryEncounter == acRhs.OrdinaryEncounter && LeveledNpcPickId == acRhs.LeveledNpcPickId &&
-               Need == acRhs.Need && Apart == acRhs.Apart && Returned == acRhs.Returned && Outlasts == acRhs.Outlasts && MadeFrom == acRhs.MadeFrom && OldFight == acRhs.OldFight && Along == acRhs.Along;
+               Need == acRhs.Need && Errand == acRhs.Errand && Apart == acRhs.Apart && Settled == acRhs.Settled && Returned == acRhs.Returned && Outlasts == acRhs.Outlasts && MadeFrom == acRhs.MadeFrom && OldFight == acRhs.OldFight && Along == acRhs.Along && HeldFor == acRhs.HeldFor;
     }
 
     uint32_t Cookie{};
@@ -57,8 +57,11 @@ struct AssignCharacterRequest final : ClientMessage
     bool OrdinaryEncounter{};
     ActorData CurrentActorData{};
     Gardner::Need Need{};
+    Gardner::Errand Errand{};
     // This NPC went their own way here for a while and stands in plain sight.
     bool Apart{};
+    // This player has had their own one around for a while.
+    bool Settled{};
     // They lay dead here before, and this game has brought them back.
     bool Returned{};
     // Whether the party goes on with this living one if it only has the body
@@ -70,4 +73,7 @@ struct AssignCharacterRequest final : ClientMessage
     bool OldFight{};
     // They travel with this player.
     bool Along{};
+    // For how many milliseconds this player has had the order to kill them. One means not yet, nothing means that nobody can say or
+    // that there is no such order.
+    uint64_t HeldFor{};
 };

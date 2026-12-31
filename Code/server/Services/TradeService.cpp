@@ -74,6 +74,7 @@ bool TradeService::Available(const Negotiation& acState) noexcept
     return party && party->Members.size() == 2 &&
            players[0]->GetParty().JoinedPartyId == players[1]->GetParty().JoinedPartyId &&
            players[0]->GetCellComponent().WorldSpaceId == players[1]->GetCellComponent().WorldSpaceId &&
+           players[0]->GetCellComponent().House == players[1]->GetCellComponent().House &&
            Gardner::InTalkingRange(GameServer::Get()->GetTick(), movement[0]->ReceivedAt, movement[1]->ReceivedAt, glm::dot(delta, delta)) &&
            Gardner::WithinReach(movement[0]->Position, movement[1]->Position, 192.f);
 }

@@ -7,7 +7,11 @@
 #include <Structs/GameId.h>
 #include <algorithm>
 #include <iterator>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace Gardner
 {
@@ -123,28 +127,54 @@ private:
 };
 
 // Everybody whom a party has killed a short while ago, also dragons, people and bosses, and whose blow it was. Whoever comes late to the
-// same quest finds them dead as well, even if the body has been left meanwhile. After that everybody has their own fight again.
+// same quest finds them dead as well, even if the body has been left meanwhile. After that everybody has their own fight again, and so has
+// whoever has joined the party only since. Members are known by name, as they get a new number with every connection.
 class LateFalls
 {
 public:
-    void Record(GameId aRef, uint32_t aStriker, uint64_t aTick) noexcept
+    void Record(GameId aRef, uint32_t aStriker, uint64_t aTick, std::vector<std::string> aMembers) noexcept
     {
+        // Somebody new has met them alive, and theirs fell without a blow. The others still have the one from before.
+        if (const auto it = m_falls.find(aRef); !aStriker && it != m_falls.end() && aTick - it->second.At < kLateFall)
+            aStriker = it->second.Striker;
         if (m_falls.size() >= 1024)
             std::erase_if(m_falls, [aTick](const auto& acFall) { return aTick - acFall.second.At >= kLateFall; });
         if (StaticItem(aRef) && aRef != GameId(0, 0x14) && (m_falls.size() < 1024 || m_falls.contains(aRef)))
-            m_falls[aRef] = {aStriker, aTick};
+            m_falls[aRef] = {aStriker, aTick, std::move(aMembers)};
     }
 
-    // Whose blow it was, or zero if nobody can say. Nothing if they have not fallen, or too long ago.
-    [[nodiscard]] std::optional<uint32_t> Find(GameId aRef, uint64_t aTick) const noexcept
+    // Whose blow it was, or zero if nobody can say. Nothing if they have not fallen, or too long ago, or before this player came.
+    // Whoever has taken the order only after that (aHeldFor, see StoryService::HeldFor) still has it before them.
+    [[nodiscard]] std::optional<uint32_t> Find(GameId aRef, uint64_t aTick, std::string_view aMember, uint64_t aHeldFor = 0) const noexcept
     {
+        constexpr uint64_t cOnTheWay = 2000; // The news of both takes a moment.
         const auto it = m_falls.find(aRef);
-        return it != m_falls.end() && aTick - it->second.At < kLateFall ? std::optional(it->second.Striker) : std::nullopt;
+        return it != m_falls.end() && aTick - it->second.At < kLateFall && (!aHeldFor || aTick - it->second.At <= aHeldFor + cOnTheWay) && std::find(it->second.Members.begin(), it->second.Members.end(), aMember) != it->second.Members.end()
+            ? std::optional(it->second.Striker) : std::nullopt;
     }
 
-    void Forget(GameId aRef) noexcept { m_falls.erase(aRef); }
+    // A body that a player has had to themselves asks again and again. Only the first time is news, however long ago that was, and only
+    // if the party has not just lost them anyway.
+    [[nodiscard]] bool IsNews(GameId aRef, uint64_t aTick, uint32_t aPlayer) noexcept
+    {
+        if (m_own.size() >= 1024)
+            m_own.clear();
+        auto& told = m_own[aRef];
+        if (std::find(told.begin(), told.end(), aPlayer) != told.end())
+            return false;
+        told.push_back(aPlayer);
+        const auto it = m_falls.find(aRef);
+        return it == m_falls.end() || aTick - it->second.At >= kLateFall;
+    }
+
+    void Forget(GameId aRef) noexcept
+    {
+        m_falls.erase(aRef);
+        m_own.erase(aRef);
+    }
 private:
-    struct Fall { uint32_t Striker{}; uint64_t At{}; };
+    struct Fall { uint32_t Striker{}; uint64_t At{}; std::vector<std::string> Members; };
     std::unordered_map<GameId, Fall> m_falls;
+    std::unordered_map<GameId, std::vector<uint32_t>> m_own; // who has told of a body of their own
 };
 }

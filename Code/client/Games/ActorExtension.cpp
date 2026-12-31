@@ -29,6 +29,9 @@ bool ActorExtension::IsLocalPlayer() const noexcept
 
 void ActorExtension::SetRemote(bool aSet) noexcept
 {
+    // What an earlier session or another save wanted of them is over.
+    if (aSet != IsRemote())
+        static_cast<void>(MoveQueue.Take());
     // A copy is shared from its first moment. Taken for an enemy who waits, it would shrug off the first blow.
     if (aSet)
         onlineFlags = (onlineFlags | kRemote) & ~kPrivate;

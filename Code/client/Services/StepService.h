@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Gardner/Story.h>
+#include <span>
 
 struct World;
 struct TransportService;
@@ -28,6 +29,11 @@ struct StepService
     // The steps of others that still wait here. Only for private notes.
     [[nodiscard]] Vector<std::pair<uint32_t, uint16_t>> Waiting() const noexcept;
 
+    // What the journal calls a quest that this player has taken on, or nothing if it is not in there or its name can't be told
+    [[nodiscard]] const char* NameInJournal(uint32_t aQuest) const noexcept;
+    // The newest open goal of such a quest, or nothing
+    [[nodiscard]] const char* GoalInJournal(uint32_t aQuest) const noexcept;
+
     // Whether the steps of others count here. A player may want to have every talk themselves.
     void Toggle() noexcept;
     [[nodiscard]] bool IsOff() const noexcept { return m_off; }
@@ -38,6 +44,11 @@ struct StepService
     // The player says yes to what a companion has just done. Returns whether there was such a question.
     bool Accept() noexcept;
     [[nodiscard]] bool Asks() const noexcept { return m_question != 0; }
+    [[nodiscard]] bool WasInvited(uint32_t aQuest) const noexcept { return m_invited.contains(aQuest); }
+
+    // This player has been told already how to go on in a quest that a companion has begun.
+    // The same talk can begin another one, and one word about it is enough.
+    void Invited(uint32_t aQuest, uint32_t aSpeaker, const String& acPlayer) noexcept;
 
     // A step was taken over, and what comes with it is still due. A save from now would lack that for ever.
     [[nodiscard]] bool Owes() const noexcept { return !m_taken.empty(); }
@@ -45,6 +56,9 @@ struct StepService
     void OnUpdate(const UpdateEvent&) noexcept;
     void OnDisconnected(const DisconnectedEvent&) noexcept;
     void OnQuestStep(const NotifyQuestStep& acMessage) noexcept;
+    void Roster(std::span<const uint32_t> aMembers) noexcept;
+    [[nodiscard]] bool CanRecall(uint32_t aPlayer, uint32_t aQuest, uint16_t aStage) const noexcept;
+    [[nodiscard]] bool Recall(const NotifyQuestStep& acMessage, uint64_t aToken) noexcept;
 
 private:
     using Stages = Vector<uint16_t>;
@@ -80,6 +94,12 @@ private:
         bool Past{}; // It was said when the quest was over here. It only counts in an older save.
         bool Again{}; // So far only the server has repeated it.
         bool Ready{}; // This player's own quest has come as far.
+        uint32_t Gone{}; // how many looks the companion has been out of the party for
+        bool OnTheWay{}; // It was said while this player was still behind the door.
+        bool Kept{}; // It was said too far away or too early for this player. It waits like one that counts anywhere, until they stand beside the same person.
+        uint64_t SyncToken{}, SyncWait{};
+        bool Matched{};
+        uint64_t RecallUntil{}; // a recovered offer is always one question with its own expiry
     };
 
     // A step that was taken over and that the quest may not show yet
@@ -111,6 +131,11 @@ private:
         uint64_t At{};
         Reply Got{};
         bool Elsewhere{}; // It said that this player's own quest leads somewhere else.
+        bool Passed{};    // This player has walked on without an answer before.
+        uint64_t RetryToken{};
+        uint32_t RetrySpeaker{};
+        uint16_t RetryStage{}; // Ordinary non-choice steps share a question key.
+        bool Retried{};
     };
 
     // Which of a companion's rounds belongs to which of this player's own
@@ -124,7 +149,11 @@ private:
     void Join(uint64_t aMembership) noexcept;
     [[nodiscard]] bool IsFrom(const Offer& acOffer, uint32_t aMember, const String& acName) const noexcept;
     [[nodiscard]] bool InParty(const Offer& acOffer) const noexcept;
+    [[nodiscard]] uint32_t TellerOf(const Offer& acOffer) const noexcept;
+    [[nodiscard]] bool Keeps(uint32_t aQuest, uint32_t aRound) const noexcept;
     [[nodiscard]] bool IsThere(const Offer& acOffer) const noexcept;
+    [[nodiscard]] bool IsReady() const noexcept;
+    [[nodiscard]] bool IsArriving() const noexcept;
     [[nodiscard]] static uint64_t DecisionOf(const Offer& acOffer) noexcept;
     [[nodiscard]] static uint64_t DecisionOf(uint32_t aTalk, const Gardner::Story::Step* apStep) noexcept;
     void Decided(uint64_t aDecision) noexcept;
@@ -172,6 +201,7 @@ private:
     uint64_t m_question{};
     uint64_t m_questionAt{};
     Set<uint64_t> m_agreed{};
+    Set<uint32_t> m_catchingUp{}; // the quests in which they have said yes to everything that was said without them
     // Quests that somebody has taken on for this player and that are not in the journal yet, with their name and where theirs lead,
     // and all of them
     struct Joining
@@ -188,6 +218,12 @@ private:
     Map<uint64_t, Asked> m_asked{};
     Set<uint32_t> m_refused{}; // the quests that this player was asked to take on and did not
     Set<uint32_t> m_invited{}, m_behind{};
+    struct
+    {
+        uint32_t Speaker{};
+        String Player{};
+        uint64_t At{};
+    } m_invitation{};
     uint64_t m_nextLook{};
     Vector<std::pair<uint32_t, uint16_t>> m_heard{}; // steps that wait for the end of what a scene says
     uint64_t m_tick{}; // the last update by both clocks
@@ -196,7 +232,10 @@ private:
     // Where this player was at the last look, and whether a door or a journey came after it
     uint32_t m_place{};
     bool m_late{};
+    uint64_t m_arrivedAt{}; // when this player was first seen on the other side
+    uint64_t m_backAt{}; // when somebody was last seen joining the party or coming back to it
     uint64_t m_load{};
+    bool m_hasLoaded{}; // in this session
     bool m_loaded{}; // The party has not heard yet where the quests of the loaded save stand.
     bool m_off{};
     bool m_anywhere{};

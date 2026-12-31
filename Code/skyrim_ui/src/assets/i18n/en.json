@@ -41,6 +41,17 @@
       "DISMISS": "Dismiss",
       "DONT_SHOW": "Don't show"
     },
+    "FRIEND_SHELVES": {
+      "TITLE": "Books of {{name}}",
+      "SHELF": "Shelf {{number}}",
+      "MISSING_ONE": "and 1 book you don't have in your game",
+      "MISSING": "and {{count}} books you don't have in your game",
+      "WAITING": "Looking at the shelves of {{name}}...",
+      "SILENT": "No answer from {{name}}. They may be in a loading screen. Try again in a moment.",
+      "AWAY": "{{name}} has not been at home since this game started.",
+      "EMPTY": "No books on the shelves yet.",
+      "CLOSE": "Close"
+    },
     "PARTY_MENU": {
       "STATE": {
         "ALONE": "You play in a world of your own. Invite somebody to share it.",
@@ -80,6 +91,7 @@
         "KICK": "Remove",
         "TELEPORT": "Travel there",
         "FARE": "({{gold}} gold)",
+        "BOOKS": "Books",
         "MAKE_LEADER": "Make leader",
         "SURE": "Really?"
       },

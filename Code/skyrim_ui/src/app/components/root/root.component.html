@@ -116,6 +116,11 @@
       >
         <app-player-manager (done)="closeView()"></app-player-manager>
       </app-popup>
+      <app-popup *ngSwitchCase="RootView.FRIEND_SHELVES">
+        <app-friend-shelves
+          (done)="setView(RootView.PLAYER_MANAGER)"
+        ></app-friend-shelves>
+      </app-popup>
     </ng-container>
 
     <app-error></app-error>

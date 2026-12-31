@@ -14,7 +14,7 @@ inline constexpr Story::Check Checks[] = {
     {0x2154E, 30, 1, Fact::Done, Relation::Equal, false},
     {0x21551, 35, 1, Fact::Done, Relation::Equal, false},
     {0x906D4, 10, 1, Fact::Done, Relation::Equal, false},
-    {0x1F252, 20, 1, Fact::Done, Relation::Equal, false},
+    {0x1F252, 50, 1, Fact::Done, Relation::Equal, false},
     {0x1F256, 30, 1, Fact::Done, Relation::Equal, false},
     {0x4E4E1, 200, 1, Fact::Done, Relation::Equal, false},
     {0x3E897, 20, 1, Fact::Done, Relation::Equal, false},
@@ -25,11 +25,10 @@ inline constexpr Story::Check Checks[] = {
     {0x242BA, 160, 1, Fact::Done, Relation::Equal, false},
     {0x40A5E, 5, 1, Fact::Done, Relation::Equal, false},
     {0x85D40, 30, 1, Fact::Done, Relation::Equal, false},
-    {0x22F08, 10, 1, Fact::Done, Relation::Equal, false},
+    {0x22F08, 70, 1, Fact::Done, Relation::Equal, false},
     {0x22F08, 500, 0, Fact::Done, Relation::Equal, false},
     {0x1EA56, 40, 1, Fact::Done, Relation::Equal, false},
     {0x1EA58, 200, 1, Fact::Done, Relation::Equal, false},
-    {0x1F252, 50, 1, Fact::Done, Relation::Equal, false},
     {0x1F257, 10, 1, Fact::Done, Relation::Equal, false},
     {0x8ADFA, 30, 1, Fact::Done, Relation::Equal, false},
     {0x3B681, 80, 1, Fact::Done, Relation::Equal, false},
@@ -37,12 +36,14 @@ inline constexpr Story::Check Checks[] = {
     {0x21551, 50, 1, Fact::Done, Relation::Equal, false},
     {0x26C4D, 100, 1, Fact::Done, Relation::Equal, false},
     {0x9DD77, 40, 1, Fact::Done, Relation::Equal, false},
+    {0x4E4E1, 400, 1, Fact::Done, Relation::Equal, false},
     {0x21555, 30, 1, Fact::Done, Relation::Equal, false},
     {0x8998D, 40, 1, Fact::Done, Relation::Equal, false},
     {0x3ED82, 3, 1, Fact::Done, Relation::Equal, false},
     {0x6CD54, 30, 1, Fact::Done, Relation::Equal, false},
     {0x21553, 50, 1, Fact::Done, Relation::Equal, false},
     {0x2154F, 30, 1, Fact::Done, Relation::Equal, false},
+    {0x2154F, 40, 1, Fact::Done, Relation::Equal, false},
     {0x1BB9B, 135, 1, Fact::Done, Relation::Equal, false},
     {0x1F253, 30, 1, Fact::Done, Relation::Equal, false},
     {0x1F253, 200, 0, Fact::Done, Relation::Equal, false},
@@ -68,6 +69,9 @@ inline constexpr Story::Check Checks[] = {
     {0xC1ACC, 30, 1, Fact::Done, Relation::Equal, false},
     {0x1EA51, 50, 1, Fact::Done, Relation::Equal, true},
     {0x934FB, 35, 1, Fact::Done, Relation::Equal, false},
+    {0x3CEDA, 1, 0, Fact::Done, Relation::Equal, true},
+    {0x3CEDA, 15, 1, Fact::Done, Relation::Equal, true},
+    {0x3CEDA, 200, 1, Fact::Done, Relation::Equal, false},
     {0x1EA59, 1, 1, Fact::Done, Relation::Equal, false},
     {0x1F252, 70, 1, Fact::Done, Relation::Equal, false},
     {0x2002F65, 8, 1, Fact::Done, Relation::Equal, false},
@@ -83,7 +87,12 @@ inline constexpr Story::Check Checks[] = {
     {0x2002853, 50, 1, Fact::Done, Relation::Equal, false},
     {0x2002850, 50, 1, Fact::Done, Relation::Equal, false},
     {0x200CFFF, 27, 1, Fact::Done, Relation::Equal, false},
-    {0x2007C25, 10, 1, Fact::Done, Relation::Equal, false},
+    {0x2007C25, 40, 1, Fact::Done, Relation::Equal, true},
+    {0x2007C25, 20, 1, Fact::Done, Relation::Equal, true},
+    {0x2007C25, 200, 1, Fact::Done, Relation::Equal, false},
+    {0x2007C25, 40, 1, Fact::Done, Relation::Equal, true},
+    {0x2002F65, 180, 1, Fact::Done, Relation::Equal, true},
+    {0x2007C25, 200, 1, Fact::Done, Relation::Equal, false},
     {0x401810B, 400, 1, Fact::Done, Relation::Equal, false},
     {0x4019B4A, 10, 1, Fact::Done, Relation::Equal, false},
     {0x4017F8F, 30, 1, Fact::Done, Relation::Equal, false},
@@ -140,9 +149,10 @@ inline constexpr Story::Check Checks[] = {
     {0x1EA51, 220, 0, Fact::Done, Relation::Equal, false},
     {0x242AF, 0, 1, Fact::Running, Relation::Equal, false},
     {0x242AF, 145, 1, Fact::Done, Relation::Equal, false},
-    {0x242AF, 155, 0, Fact::Done, Relation::Equal, false},
+    {0x242AF, 170, 0, Fact::Done, Relation::Equal, false},
     {0x3CEDA, 0, 1, Fact::Running, Relation::Equal, false},
     {0x3CEDA, 7, 1, Fact::Done, Relation::Equal, false},
+    {0x3CEDA, 15, 1, Fact::Done, Relation::Equal, false},
     {0x3CEDA, 60, 0, Fact::Done, Relation::Equal, false},
     {0xCD987, 0, 1, Fact::Running, Relation::Equal, false},
     {0xCD987, 30, 1, Fact::Done, Relation::Equal, false},
@@ -196,22 +206,22 @@ inline constexpr Place Closed[] = {
     {0x18BE9, 16, 2}, // MarkarthAbandonedHouse
     {0x193EE, 18, 1}, // DawnstarSanctuary
     {0x19454, 19, 1}, // SolitudeCastleDourEmperorsTower
-    {0x1AEC3, 20, 1}, // Saarthal02
-    {0x1CDD9, 21, 1}, // LabyrinthianWorld03
-    {0x2031A, 22, 1}, // Volunruud02
-    {0x204C7, 23, 1}, // FallowstoneCaveWorldEnd
-    {0x21EDB, 21, 1}, // LabyrinthianWorld04
+    {0x1AEC3, 5, 1}, // Saarthal02
+    {0x1CDD9, 20, 1}, // LabyrinthianWorld03
+    {0x2031A, 21, 1}, // Volunruud02
+    {0x204C7, 22, 1}, // FallowstoneCaveWorldEnd
+    {0x21EDB, 20, 1}, // LabyrinthianWorld04
     {0x22F52, 9, 1}, // Forelhost03
     {0x22F53, 9, 1}, // Forelhost02
-    {0x240B7, 24, 1}, // DawnstarSilussHouse
+    {0x240B7, 23, 1}, // DawnstarSilussHouse
     {0x2529E, 0, 0}, // MehrunesDagonShrine
-    {0x25E24, 25, 1}, // SnowVeilSanctum02
-    {0x261C6, 26, 1}, // PotemasCatacombs02
-    {0x263EF, 26, 1}, // PotemasCatacombs03
+    {0x25E24, 24, 1}, // SnowVeilSanctum02
+    {0x261C6, 25, 1}, // PotemasCatacombs02
+    {0x263EF, 25, 1}, // PotemasCatacombs03
     {0x270AB, 13, 1}, // Ustengrav01
-    {0x275D8, 27, 1}, // TolvaldsCave03
+    {0x275D8, 26, 1}, // TolvaldsCave03
     {0x278DD, 0, 0}, // SkuldafnWorld
-    {0x27D1C, 7, 1}, // KilkreathRuins03
+    {0x27D1C, 27, 1}, // KilkreathRuins03
     {0x28EDF, 0, 0}, // Skuldafn04
     {0x2954C, 11, 2}, // Korvanjund03
     {0x2954D, 11, 2}, // Korvanjund02
@@ -230,152 +240,152 @@ inline constexpr Place Closed[] = {
     {0x361FA, 29, 1}, // Bthardamz01
     {0x362D8, 1, 1}, // ThalmorEmbassy03
     {0x37CC6, 32, 1}, // RiftenMercerFreyHouse
-    {0x3D35A, 33, 1}, // HonningbrewMeadery02
-    {0x3D62B, 34, 1}, // DA14Interior
-    {0x3FF10, 35, 2}, // FellglowKeep02
+    {0x3D35A, 33, 2}, // HonningbrewMeadery02
+    {0x3D62B, 35, 1}, // DA14Interior
+    {0x3FF10, 36, 2}, // FellglowKeep02
     {0x414DD, 0, 0}, // JaphetsFolly02
-    {0x42BEC, 37, 2}, // Mistwatch03
+    {0x42BEC, 38, 2}, // Mistwatch03
     {0x4624F, 7, 1}, // KilkreathRuins02
-    {0x466CB, 39, 1}, // Irkngthand04
-    {0x50015, 40, 3}, // BrinewaterGrottoWorld
-    {0x50F1E, 43, 2}, // AbandonedShackInterior
-    {0x527F2, 39, 1}, // Irkngthand03
-    {0x52CB5, 45, 1}, // Irkngthand01
-    {0x547F0, 46, 1}, // MarkarthWizardsQuarters03
+    {0x466CB, 40, 1}, // Irkngthand04
+    {0x50015, 41, 3}, // BrinewaterGrottoWorld
+    {0x50F1E, 44, 2}, // AbandonedShackInterior
+    {0x527F2, 40, 1}, // Irkngthand03
+    {0x52CB5, 46, 1}, // Irkngthand01
+    {0x547F0, 47, 1}, // MarkarthWizardsQuarters03
     {0x54B6F, 6, 1}, // Mzulft03
     {0x54B70, 6, 1}, // Mzulft02
-    {0x597D4, 47, 2}, // CidhnaMine02
-    {0x5B91B, 49, 1}, // TwilightSepulcher01
-    {0x5DE24, 50, 1}, // HelgenKeep01
-    {0x68B99, 26, 1}, // PotemasCatacombs01
+    {0x597D4, 48, 2}, // CidhnaMine02
+    {0x5B91B, 50, 1}, // TwilightSepulcher01
+    {0x5DE24, 51, 1}, // HelgenKeep01
+    {0x68B99, 25, 1}, // PotemasCatacombs01
     {0x6DAA0, 1, 1}, // ThalmorEmbassy04
-    {0x7614C, 39, 1}, // Irkngthand02
-    {0x79F9F, 51, 1}, // KnifepointRidge01
+    {0x7614C, 40, 1}, // Irkngthand02
+    {0x79F9F, 52, 1}, // KnifepointRidge01
     {0x7C98B, 1, 1}, // ThalmorEmbassy01
     {0x7DCFC, 1, 1}, // ThalmorEmbassy02
-    {0x83559, 21, 1}, // Labyrinthian01
-    {0x87764, 52, 1}, // HighHrothgar
+    {0x83559, 20, 1}, // Labyrinthian01
+    {0x87764, 53, 1}, // HighHrothgar
     {0x8CDEE, 30, 1}, // Valthume00
-    {0x91872, 21, 1}, // Labyrinthian03
+    {0x91872, 20, 1}, // Labyrinthian03
     {0x94B35, 0, 0}, // JaphetsFollyWorld
     {0x95C44, 0, 0}, // Sovngarde01
-    {0x9AA4A, 53, 1}, // NightcallerTemple01
-    {0x9B238, 54, 2}, // BluePalaceWing01
+    {0x9AA4A, 54, 1}, // NightcallerTemple01
+    {0x9B238, 55, 2}, // BluePalaceWing01
     {0xA013B, 2, 1}, // GoldenglowEstate04
     {0xA0877, 0, 0}, // Skuldafn01
     {0xA73F4, 0, 0}, // Skuldafn02
-    {0xA9194, 56, 1}, // RebelsCairn01
-    {0xAD5A1, 57, 2}, // DarkBrotherhoodSanctuary
-    {0xBBB2F, 59, 1}, // Katariah01
-    {0xC350D, 59, 1}, // KatariahWorld
-    {0xC5AA0, 33, 1}, // HonningbrewMeadery03
-    {0xC9DAB, 35, 2}, // FellglowKeep03
-    {0xCAB92, 60, 1}, // WinterholdCollegeArchMageQuarters
-    {0x2000803, 61, 1}, // DLC1VampireCastleGuildhall
-    {0x2000BB5, 62, 1}, // DLC01FalmerValley
-    {0x2000CD2, 63, 1}, // DLC01FalmerValley:-2:-3
-    {0x2000CDB, 63, 1}, // FalmerTempleExterior01
-    {0x2000CE4, 63, 1}, // FalmerTempleExterior02
-    {0x2000EB7, 64, 1}, // DLC1DimHollowCrypt02
-    {0x2000EB8, 64, 1}, // DLC1DimHollowCrypt01
-    {0x2001408, 65, 1}, // DLC01SoulCairn
-    {0x2001C09, 62, 1}, // DLC1GlacialCrevice01
-    {0x200285A, 66, 1}, // DLC1VampireCastleDungeon02
-    {0x200285B, 66, 1}, // DLC1VampireCastleDungeon01
-    {0x2002F64, 67, 2}, // DLC1ForebearsHoldout
-    {0x200384F, 69, 1}, // DLC1FalmerTemple01
-    {0x2003BF0, 70, 1}, // DLC1Ruunvald01
-    {0x2004BEA, 71, 1}, // DLC1DarkfallPassageWorld
-    {0x200528D, 72, 1}, // DLC01Boneyard
-    {0x2005734, 73, 1}, // DLC1Bthalft01
-    {0x2006429, 65, 1}, // DLC1SoulCairnReaperCell
-    {0x2007066, 70, 1}, // DLC1Ruunvald02
-    {0x2007202, 66, 1}, // DLC1VampireCastleCourtyard
-    {0x2007203, 66, 1}, // DLC1VampireCastleZCell1
-    {0x2008482, 62, 1}, // DLC1zFalmerValley01
-    {0x2008995, 62, 1}, // DLC1zFalmerValley02
-    {0x2010A8B, 62, 1}, // DLC1zFalmerValley03
-    {0x20154D5, 66, 1}, // DLC1VampireCastleZCell2
-    {0x2019DFE, 74, 1}, // DLC1VampireCastleBossRoom
-    {0x40142EE, 75, 1}, // DLC2KolbjornBarrow01
-    {0x40142EF, 76, 1}, // DLC2VahloksTomb01
-    {0x40142F0, 77, 1}, // DLC2TempleOfMiraak01
-    {0x40142F1, 78, 1}, // DLC2Nchardak01
+    {0xA9194, 57, 1}, // RebelsCairn01
+    {0xAD5A1, 58, 5}, // DarkBrotherhoodSanctuary
+    {0xBBB2F, 63, 1}, // Katariah01
+    {0xC350D, 63, 1}, // KatariahWorld
+    {0xC5AA0, 33, 2}, // HonningbrewMeadery03
+    {0xC9DAB, 36, 2}, // FellglowKeep03
+    {0xCAB92, 64, 1}, // WinterholdCollegeArchMageQuarters
+    {0x2000803, 65, 1}, // DLC1VampireCastleGuildhall
+    {0x2000BB5, 66, 1}, // DLC01FalmerValley
+    {0x2000CD2, 67, 1}, // DLC01FalmerValley:-2:-3
+    {0x2000CDB, 67, 1}, // FalmerTempleExterior01
+    {0x2000CE4, 67, 1}, // FalmerTempleExterior02
+    {0x2000EB7, 68, 1}, // DLC1DimHollowCrypt02
+    {0x2000EB8, 68, 1}, // DLC1DimHollowCrypt01
+    {0x2001408, 69, 1}, // DLC01SoulCairn
+    {0x2001C09, 66, 1}, // DLC1GlacialCrevice01
+    {0x200285A, 70, 1}, // DLC1VampireCastleDungeon02
+    {0x200285B, 70, 1}, // DLC1VampireCastleDungeon01
+    {0x2002F64, 71, 2}, // DLC1ForebearsHoldout
+    {0x200384F, 73, 1}, // DLC1FalmerTemple01
+    {0x2003BF0, 74, 1}, // DLC1Ruunvald01
+    {0x2004BEA, 75, 1}, // DLC1DarkfallPassageWorld
+    {0x200528D, 76, 1}, // DLC01Boneyard
+    {0x2005734, 77, 1}, // DLC1Bthalft01
+    {0x2006429, 69, 1}, // DLC1SoulCairnReaperCell
+    {0x2007066, 74, 1}, // DLC1Ruunvald02
+    {0x2007202, 70, 1}, // DLC1VampireCastleCourtyard
+    {0x2007203, 70, 1}, // DLC1VampireCastleZCell1
+    {0x2008482, 66, 1}, // DLC1zFalmerValley01
+    {0x2008995, 66, 1}, // DLC1zFalmerValley02
+    {0x2010A8B, 66, 1}, // DLC1zFalmerValley03
+    {0x20154D5, 70, 1}, // DLC1VampireCastleZCell2
+    {0x2019DFE, 78, 6}, // DLC1VampireCastleBossRoom
+    {0x40142EE, 84, 1}, // DLC2KolbjornBarrow01
+    {0x40142EF, 85, 1}, // DLC2VahloksTomb01
+    {0x40142F0, 86, 1}, // DLC2TempleOfMiraak01
+    {0x40142F1, 87, 1}, // DLC2Nchardak01
     {0x40142F3, 0, 0}, // DLC2Book03Dungeon
     {0x40142F4, 0, 0}, // DLC2Book07Dungeon
     {0x40142F5, 0, 0}, // DLC2POIBookLevel02
-    {0x40142F6, 79, 1}, // DLC2GyldenhulBarrow01
-    {0x40173B2, 80, 1}, // DLC2Nchardak03
-    {0x40173B3, 81, 1}, // DLC2Nchardak02
-    {0x40184F0, 82, 1}, // DLC2HighpointTower01
-    {0x4019CD7, 77, 1}, // DLC2TempleofMiraak02
+    {0x40142F6, 88, 1}, // DLC2GyldenhulBarrow01
+    {0x40173B2, 89, 1}, // DLC2Nchardak03
+    {0x40173B3, 90, 1}, // DLC2Nchardak02
+    {0x40184F0, 91, 1}, // DLC2HighpointTower01
+    {0x4019CD7, 86, 1}, // DLC2TempleofMiraak02
     {0x401C0B2, 0, 0}, // DLC2ApocryphaWorld
     {0x401DA5D, 0, 0}, // DLC2AbandonedLodge
     {0x401E9A2, 0, 0}, // DLC2POIBookLevel01
     {0x401EDE2, 0, 0}, // DLC2Book02DungeonNEW
     {0x401EDE3, 0, 0}, // DLC2POIBookLevel03
-    {0x4024D9D, 83, 1}, // DLC2RRTempleTomb
+    {0x4024D9D, 92, 1}, // DLC2RRTempleTomb
     {0x403109D, 0, 0}, // DLC2Book01Dungeon
-    {0x4034FD2, 84, 1}, // DLC2Nchardak00
+    {0x4034FD2, 93, 1}, // DLC2Nchardak00
     {0x403B065, 0, 0}, // DLC2Book01DungeonA
 };
 
 // The player's own quest needs them here while the checks hold.
 inline constexpr Place Held[] = {
-    {0x921B, 85, 3}, // ThalmorEmbassyExterior01
-    {0x923C, 85, 3}, // ThalmorEmbassyExterior02
-    {0x97ED, 88, 3}, // HelgenExterior04
-    {0x97EE, 88, 3}, // ChargenExit
-    {0x980B, 88, 3}, // HelgenExterior
-    {0x980C, 88, 3}, // HelgenExterior05
-    {0x982A, 88, 3}, // HelgenExterior02
-    {0x982B, 88, 3}, // HelgenExterior06
-    {0x9849, 88, 3}, // HelgenExterior03
-    {0x984A, 88, 3}, // HelgenExterior07
-    {0x15220, 91, 3}, // Saarthal01
-    {0x15226, 94, 3}, // ReachwaterRock01
-    {0x15281, 97, 3}, // JaphetsFolly01
-    {0x152BD, 100, 3}, // AzurasStarInterior01
-    {0x16203, 103, 2}, // CidhnaMine01
-    {0x18BE9, 105, 3}, // MarkarthAbandonedHouse
-    {0x19454, 108, 3}, // SolitudeCastleDourEmperorsTower
-    {0x278DD, 111, 2}, // SkuldafnWorld
-    {0x27D1C, 113, 3}, // KilkreathRuins03
-    {0x28EDF, 111, 2}, // Skuldafn04
-    {0x2E521, 116, 2}, // TwilightSepulcher02
-    {0x2EE41, 118, 3}, // Sovngarde
-    {0x317E7, 111, 2}, // Skuldafn05
-    {0x34240, 121, 2}, // BluePalaceWingWorld
-    {0x362D8, 85, 3}, // ThalmorEmbassy03
-    {0x414DD, 97, 3}, // JaphetsFolly02
-    {0x466CB, 123, 3}, // Irkngthand04
-    {0x50F1E, 126, 3}, // AbandonedShackInterior
-    {0x597D4, 103, 2}, // CidhnaMine02
-    {0x5DE24, 88, 3}, // HelgenKeep01
-    {0x6DAA0, 85, 3}, // ThalmorEmbassy04
-    {0x7C98B, 85, 3}, // ThalmorEmbassy01
-    {0x7DCFC, 85, 3}, // ThalmorEmbassy02
-    {0x94B35, 97, 3}, // JaphetsFollyWorld
-    {0x95C44, 118, 3}, // Sovngarde01
-    {0x9AA4A, 129, 3}, // NightcallerTemple01
-    {0xA0877, 111, 2}, // Skuldafn01
-    {0xA73F4, 111, 2}, // Skuldafn02
-    {0xAD5A1, 132, 3}, // DarkBrotherhoodSanctuary
-    {0xAE783, 135, 2}, // WinterholdCollegeMidden02
-    {0x2000803, 137, 3}, // DLC1VampireCastleGuildhall
-    {0x20048C7, 140, 2}, // DLC1AncestorsGladeWorld
-    {0x2005734, 142, 3}, // DLC1Bthalft01
-    {0x2005EAA, 145, 3}, // DLC1RedwaterDen02
-    {0x2019DFE, 148, 2}, // DLC1VampireCastleBossRoom
-    {0x40142F3, 150, 2}, // DLC2Book03Dungeon
-    {0x40142F4, 150, 2}, // DLC2Book07Dungeon
-    {0x40142F5, 150, 2}, // DLC2POIBookLevel02
-    {0x40142F6, 152, 3}, // DLC2GyldenhulBarrow01
-    {0x401C0B2, 150, 2}, // DLC2ApocryphaWorld
-    {0x401E9A2, 150, 2}, // DLC2POIBookLevel01
-    {0x401EDE2, 150, 2}, // DLC2Book02DungeonNEW
-    {0x401EDE3, 150, 2}, // DLC2POIBookLevel03
-    {0x403109D, 150, 2}, // DLC2Book01Dungeon
-    {0x403B065, 150, 2}, // DLC2Book01DungeonA
+    {0x921B, 94, 3}, // ThalmorEmbassyExterior01
+    {0x923C, 94, 3}, // ThalmorEmbassyExterior02
+    {0x97ED, 97, 3}, // HelgenExterior04
+    {0x97EE, 97, 3}, // ChargenExit
+    {0x980B, 97, 3}, // HelgenExterior
+    {0x980C, 97, 3}, // HelgenExterior05
+    {0x982A, 97, 3}, // HelgenExterior02
+    {0x982B, 97, 3}, // HelgenExterior06
+    {0x9849, 97, 3}, // HelgenExterior03
+    {0x984A, 97, 3}, // HelgenExterior07
+    {0x15220, 100, 3}, // Saarthal01
+    {0x15226, 103, 3}, // ReachwaterRock01
+    {0x15281, 106, 3}, // JaphetsFolly01
+    {0x152BD, 109, 3}, // AzurasStarInterior01
+    {0x16203, 112, 2}, // CidhnaMine01
+    {0x18BE9, 114, 3}, // MarkarthAbandonedHouse
+    {0x19454, 117, 3}, // SolitudeCastleDourEmperorsTower
+    {0x278DD, 120, 2}, // SkuldafnWorld
+    {0x27D1C, 122, 3}, // KilkreathRuins03
+    {0x28EDF, 120, 2}, // Skuldafn04
+    {0x2E521, 125, 2}, // TwilightSepulcher02
+    {0x2EE41, 127, 3}, // Sovngarde
+    {0x317E7, 120, 2}, // Skuldafn05
+    {0x34240, 130, 2}, // BluePalaceWingWorld
+    {0x362D8, 94, 3}, // ThalmorEmbassy03
+    {0x414DD, 106, 3}, // JaphetsFolly02
+    {0x466CB, 132, 3}, // Irkngthand04
+    {0x50F1E, 135, 3}, // AbandonedShackInterior
+    {0x597D4, 112, 2}, // CidhnaMine02
+    {0x5DE24, 97, 3}, // HelgenKeep01
+    {0x6DAA0, 94, 3}, // ThalmorEmbassy04
+    {0x7C98B, 94, 3}, // ThalmorEmbassy01
+    {0x7DCFC, 94, 3}, // ThalmorEmbassy02
+    {0x94B35, 106, 3}, // JaphetsFollyWorld
+    {0x95C44, 127, 3}, // Sovngarde01
+    {0x9AA4A, 138, 3}, // NightcallerTemple01
+    {0xA0877, 120, 2}, // Skuldafn01
+    {0xA73F4, 120, 2}, // Skuldafn02
+    {0xAD5A1, 141, 4}, // DarkBrotherhoodSanctuary
+    {0xAE783, 145, 2}, // WinterholdCollegeMidden02
+    {0x2000803, 147, 3}, // DLC1VampireCastleGuildhall
+    {0x20048C7, 150, 2}, // DLC1AncestorsGladeWorld
+    {0x2005734, 152, 3}, // DLC1Bthalft01
+    {0x2005EAA, 155, 3}, // DLC1RedwaterDen02
+    {0x2019DFE, 158, 2}, // DLC1VampireCastleBossRoom
+    {0x40142F3, 160, 2}, // DLC2Book03Dungeon
+    {0x40142F4, 160, 2}, // DLC2Book07Dungeon
+    {0x40142F5, 160, 2}, // DLC2POIBookLevel02
+    {0x40142F6, 162, 3}, // DLC2GyldenhulBarrow01
+    {0x401C0B2, 160, 2}, // DLC2ApocryphaWorld
+    {0x401E9A2, 160, 2}, // DLC2POIBookLevel01
+    {0x401EDE2, 160, 2}, // DLC2Book02DungeonNEW
+    {0x401EDE3, 160, 2}, // DLC2POIBookLevel03
+    {0x403109D, 160, 2}, // DLC2Book01Dungeon
+    {0x403B065, 160, 2}, // DLC2Book01DungeonA
 };
 }

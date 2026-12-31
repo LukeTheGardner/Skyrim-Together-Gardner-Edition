@@ -127,6 +127,13 @@ struct Listener
     return aNow < acSpeech.At || aNow >= acSpeech.Until + (spoke ? Speech::kPause : 0);
 }
 
+// Whether a line that has just begun stops again. It came without its scene at first, and here this save's own one goes on.
+[[nodiscard]] constexpr bool TakesBack(const LineId& acLine, const Listener& acHere, const Speech& acSpeech, uint64_t aNow) noexcept
+{
+    return acHere.Scene == Listener::Stage::Own && acSpeech.Relayed && acLine.File == acSpeech.Line.File && acSpeech.Speaking(aNow) &&
+           aNow - acSpeech.At < 1000;
+}
+
 // Whether the text of a line from another game is shown here. It follows its voice, and not everybody has one.
 [[nodiscard]] constexpr bool Reads(Words aKind, const Listener& acHere, const Speech& acSpeech, uint64_t aNow) noexcept
 {

@@ -1,0 +1,74 @@
+@import 'env';
+@import 'functions/mod';
+
+:host {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 26rem;
+  max-width: 40rem;
+  color: mod($-color-background, 0.95);
+}
+
+h1 {
+  margin: 0 0 0.75rem;
+  text-align: center;
+  font-size: 1.6rem;
+  font-weight: normal;
+}
+
+.shelves {
+  overflow: auto;
+  max-height: 60vh;
+  padding-right: 0.5rem;
+}
+
+.separator {
+  margin: 1rem 0 0.25rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.8;
+
+  &:first-child {
+    margin-top: 0;
+  }
+}
+
+.shelf {
+  display: flex;
+  padding: 0.35rem 0.75rem;
+
+  .number {
+    flex: 0 0 5rem;
+    line-height: 1.35;
+    opacity: 0.6;
+  }
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    line-height: 1.35;
+  }
+
+  .count {
+    opacity: 0.6;
+  }
+}
+
+.hint {
+  margin: 0;
+  padding: 0.4rem 0;
+  line-height: 1.3;
+  text-align: center;
+  opacity: 0.6;
+}
+
+.actions {
+  margin-top: 0.75rem;
+  display: flex;
+  justify-content: center;
+}

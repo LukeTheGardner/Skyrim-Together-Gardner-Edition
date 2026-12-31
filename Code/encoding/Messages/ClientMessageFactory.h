@@ -49,10 +49,14 @@
 #include <Messages/RequestRideSeat.h>
 #include <Messages/RequestNpcNeeds.h>
 #include <Messages/RequestQuestStep.h>
+#include <Messages/RequestOwnWords.h>
+#include <Messages/RequestMissionSync.h>
+#include <Messages/RequestMissionRecall.h>
 #include <Messages/RequestBossWound.h>
 #include <Messages/RequestBodyRest.h>
 #include <Messages/RequestEarlierSteps.h>
 #include <Messages/RequestStandIn.h>
+#include <Messages/RequestShelves.h>
 #include <Messages/RequestTableware.h>
 #include <Messages/SendChatMessageRequest.h>
 #include <Messages/TeleportCommandRequest.h>
@@ -86,7 +90,8 @@ struct ClientMessageFactory
             RequestOwnershipTransfer, RequestObjectInventoryChanges, SpellCastRequest, ProjectileLaunchRequest, InterruptCastRequest, AddTargetRequest, ScriptAnimationRequest, DrawWeaponRequest, MountRequest, NewPackageRequest, RequestRespawn, SyncExperienceRequest,
             RequestEquipmentChanges, SendChatMessageRequest, TeleportCommandRequest, PlayerRespawnRequest, DialogueRequest, SubtitleRequest, PlayerDialogueRequest, PlayerLevelRequest, TeleportRequest, RequestPlayerHealthUpdate, RequestWeatherChange, RequestCurrentWeather, RequestSetWaypoint,
             RequestRemoveWaypoint, RemoveSpellRequest, SetTimeCommandRequest, RequestActionEvents,
-            RequestRescue, RequestPartyTrade, RequestRideSeat, RequestNpcNeeds, RequestPlayerTimeUpdate, RequestTimeSkip, RequestQuestStep, RequestBossWound, RequestStandIn, RequestEarlierSteps, RequestBodyRest>;
+            RequestRescue, RequestPartyTrade, RequestRideSeat, RequestNpcNeeds, RequestPlayerTimeUpdate, RequestTimeSkip, RequestQuestStep, RequestBossWound, RequestStandIn, RequestEarlierSteps, RequestBodyRest, RequestShelves, RequestOwnWords,
+            RequestMissionSync, RequestMissionRecall>;
 
         return s_visitor(std::forward<T>(func));
     }

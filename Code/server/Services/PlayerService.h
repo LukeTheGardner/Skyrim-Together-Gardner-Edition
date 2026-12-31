@@ -3,6 +3,7 @@
 #include <Events/PacketEvent.h>
 
 struct World;
+struct Player;
 struct ShiftGridCellRequest;
 struct EnterInteriorCellRequest;
 struct EnterExteriorCellRequest;
@@ -32,7 +33,10 @@ private:
     void OnRescue(const PacketEvent<RequestRescue>& acMessage) noexcept;
     void ExpireRescues(const UpdateEvent&) noexcept;
     void SendReminders(const UpdateEvent&) const noexcept;
+    [[nodiscard]] uint32_t HouseOf(const Player* apPlayer, const EnterInteriorCellRequest& acMessage) const noexcept;
     World& m_world;
+    // Everybody's home has a number. It goes with the name, because they get a new number of their own with every connection.
+    mutable std::unordered_map<std::string, uint32_t> m_houses;
     entt::scoped_connection m_rescueConnection, m_rescueExpiry, m_reminderConnection;
 
     entt::scoped_connection m_gridCellShiftConnection;

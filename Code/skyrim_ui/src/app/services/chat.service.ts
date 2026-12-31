@@ -106,12 +106,12 @@ export class ChatService {
     this.CommandHandler.register(this.PartyChat);
     for (const name of [
       'coop', 'queststatus', 'syncstatus', 'networkstats', 'encounters',
-      'invite', 'accept', 'take', 'trade', 'recoverdrop', 'map', 'barter', 'revive', 'ride', 'queststeps', 'questsanywhere',
+      'invite', 'accept', 'take', 'trade', 'recoverdrop', 'map', 'barter', 'revive', 'ride', 'queststeps', 'questsanywhere', 'stuck', 'missions',
     ]) {
       this.CommandHandler.register({
         name,
         executor: async args => {
-          const acceptsArgs = ['coop', 'map', 'barter', 'ride'].includes(name);
+          const acceptsArgs = ['coop', 'map', 'barter', 'ride', 'missions'].includes(name);
           if (!acceptsArgs && args.some(arg => arg.trim().length > 0)) {
             this.pushSystemMessage('SERVICE.COMMANDS.COMMAND_NOT_FOUND', { cmd: name });
             return;

@@ -2,10 +2,13 @@
 
 #include <Gardner/Need.h>
 #include <Gardner/Story.h>
+#include <Gardner/Stuck.h>
 #include <chrono>
+#include <optional>
 
 struct World;
 struct Actor;
+struct TESQuest;
 struct TransportService;
 struct UpdateEvent;
 struct DisconnectedEvent;
@@ -34,6 +37,8 @@ struct StoryService
     [[nodiscard]] bool TooEarly(const Actor* apActor) const noexcept;
     // Whether somebody of this save falls with the party's one even if this player only comes when that is over
     [[nodiscard]] bool FallsLate(Actor* apActor, const FormIdComponent& acForm) const noexcept;
+    // For how many milliseconds this player has had the order to kill somebody, see AssignCharacterRequest
+    [[nodiscard]] uint64_t HeldFor(const Actor* apActor) const noexcept;
     void FallNow(entt::entity aEntity, Actor* apActor, uint32_t aStriker) const noexcept;
     // Why this save can't leave an NPC to a partner's game right now
     [[nodiscard]] Gardner::Need NeedOf(entt::entity aEntity, Actor* apActor) noexcept;
@@ -57,13 +62,25 @@ struct StoryService
     // The session has ended, and with it the time of the server. Somebody whom a partner's game ran looks at their plan again soon.
     void RouseLater(uint32_t aFormId) noexcept;
 
+    // For HelpService. The quest whose talk hides all others that somebody could have with this player, and the one that tells them
+    // where to be, or zero. If there are several, the game goes by the one with the highest priority.
+    [[nodiscard]] Gardner::Stuck::Word TalkOf(const Actor* apActor, uint32_t aQuest) const noexcept;
+    [[nodiscard]] uint32_t PlanOf(const Actor* apActor) const noexcept;
+    // Whether somebody would fight this player
+    [[nodiscard]] bool IsFoe(Actor* apActor) const noexcept;
+    // Lets somebody look at their plans once more. Returns whether they could.
+    [[nodiscard]] bool LookAgain(Actor* apActor) const noexcept;
+
     void OnUpdate(const UpdateEvent&) noexcept;
     void OnDisconnected(const DisconnectedEvent&) noexcept;
     void OnNpcApart(const NotifyNpcApart& acMessage) noexcept;
 
 private:
     void FindOwnDeaths(uint64_t aNow) noexcept;
+    void WatchOrders() noexcept;
+    void OpenShutIn() noexcept;
     void FindSent(uint64_t aNow) noexcept;
+    [[nodiscard]] uint32_t TaskOf(TESQuest* apQuest, uint16_t aRole) const noexcept;
     void BeginTalk(const UpdateEvent&) noexcept;
     void ReviewNeeds(uint64_t aNow) noexcept;
     uint32_t VictimOf(entt::entity aEntity, Actor* apActor, bool aPaused, uint64_t aNow, uint32_t& aFacing) noexcept;
@@ -75,6 +92,7 @@ private:
     TransportService& m_transport;
 
     uint64_t m_nextCheck{};
+    std::chrono::steady_clock::time_point m_nextDoors{};
     uint32_t m_speaker{};
     uint32_t m_spokeWith{};
     uint64_t m_spokeAt{};
@@ -82,17 +100,33 @@ private:
     // Whom this player wants to talk to, and how long they wait for an answer
     uint32_t m_asked{};
     uint64_t m_askedUntil{};
-    // Everybody whom this save's quests tell what to do
-    Set<uint32_t> m_sent{};
+    // Since when this player has been on the quests that ask for a death, by the quest. Nobody can say that of one that a save has
+    // brought along. The list outlives a load: an order from before this player died is as old as it was.
+    struct Order
+    {
+        bool Taken{};
+        std::optional<std::chrono::steady_clock::time_point> Since{};
+    };
+    Map<uint32_t, Order> m_orders{};
+    std::chrono::steady_clock::time_point m_nextOrders{};
+    uint64_t m_ordersOf{};
+    // Everybody whom this save's quests tell what to do, and what that is
+    Map<uint32_t, Gardner::Errand> m_sent{};
     uint64_t m_nextSent{};
     // What the server knows of this save's needs, and of whom its NPCs attack
     Map<uint32_t, Gardner::Need> m_told{};
+    Map<uint32_t, Gardner::Errand> m_toldErrands{};
     Map<uint32_t, uint32_t> m_toldAttacks{};
     Map<uint32_t, uint32_t> m_toldFacing{};
     Set<uint32_t> m_toldAlong{};
     Set<uint32_t> m_toldFights{}; // those of them that this game ran
     uint64_t m_nextReport{};
-    Vector<uint32_t> m_released{};
+    struct Released
+    {
+        uint32_t Id;
+        std::chrono::steady_clock::time_point Since;
+    };
+    Vector<Released> m_released{};
     std::chrono::steady_clock::time_point m_rouseAt{};
 
     entt::scoped_connection m_updateConnection;

@@ -128,11 +128,12 @@ struct RemoteAvatar
     }
 };
 
-bool InPlayerGrid(const glm::vec3& aPosition) noexcept
+// The server tells of a dragon from much further away.
+bool InPlayerGrid(const glm::vec3& aPosition, const bool aIsDragon = false) noexcept
 {
     const TES* tes = TES::Get();
     return tes && GridCellCoords::IsCellInGridCell(GridCellCoords::CalculateGridCellCoords(aPosition.x, aPosition.y),
-                                                    {tes->centerGridX, tes->centerGridY}, false);
+                                                    {tes->centerGridX, tes->centerGridY}, aIsDragon);
 }
 
 // The server may have said something about the place that this player has just left through a door. While they are
@@ -309,9 +310,48 @@ void CharacterService::DeclineOwnership(const uint32_t aServerId, const uint32_t
 
 // From here on this NPC belongs to this save alone, until it has been unloaded or, if two saves needed it, until one of
 // them is done. It goes on from where its copy stands.
+// Where a step of this save has just sent this copy, if the partner's one has not come after
+Gardner::SentAway CharacterService::WhereSent(const entt::entity aEntity, Actor* apActor) const noexcept
+{
+    const auto* pMotion = m_world.try_get<InterpolationComponent>(aEntity);
+    auto away = pMotion ? pMotion->SentAway : Gardner::SentAway{};
+    const double now = m_transport.GetLastPollTime();
+    const auto order = apActor->GetExtension()->MoveQueue.Take();
+    away.Hear(order, now);
+    away.Known = away.Counts(now);
+    spdlog::info("Moves of copy {:X} until now: {}, another place {}, {} {} {} in {:X}, sent back {}, shown in {:X}", apActor->formID, order.Number,
+                 away.Known, away.X, away.Y, away.Z, away.Space, away.Doubt, away.ShownSpace);
+    return away;
+}
+
+// This game runs them from here on, so they go there now.
+void CharacterService::GoWhereSent(Actor* apActor, const Gardner::SentAway& acAway) const noexcept
+{
+    if (!acAway.Known || !apActor->parentCell || apActor->IsDead() || apActor->IsDeleted() || apActor->IsDisabled())
+        return;
+    // Whoever may have been sent back stays where the partner's one is. The game can already have put them into the other house.
+    const uint32_t cHere = apActor->GetWorldSpace() ? apActor->GetWorldSpace()->formID : apActor->parentCell->formID;
+    if (acAway.Doubt && (!acAway.ShownSpace || acAway.ShownSpace == cHere))
+        return;
+    const glm::vec3 place = acAway.Doubt ? glm::vec3(acAway.ShownX, acAway.ShownY, acAway.ShownZ) : glm::vec3(acAway.X, acAway.Y, acAway.Z);
+    auto* pSpace = TESForm::GetById(acAway.Doubt ? acAway.ShownSpace : acAway.Space);
+    const auto grid = GridCellCoords::CalculateGridCellCoords(place.x, place.y);
+    auto* pLand = Cast<TESWorldSpace>(pSpace);
+    auto* pCell = pLand ? pLand->LoadCell(grid.X, grid.Y) : Cast<TESObjectCELL>(pSpace);
+    // The same numbers mean another place in every house and land. Better to leave them here than to put them into the wrong one.
+    if (!pCell)
+    {
+        spdlog::warn("Actor {:X} stays, nobody can tell where {} {} {} in {:X} is", apActor->formID, place.x, place.y, place.z, acAway.Space);
+        return;
+    }
+    apActor->MoveTo(pCell, place);
+    spdlog::info("Actor {:X} goes where this save has sent them, {} units are left", apActor->formID, glm::distance(glm::vec3(apActor->position), place));
+}
+
 void CharacterService::KeepOwn(const entt::entity aEntity, Actor* apActor, const Gardner::Encounter aReason) noexcept
 {
     const bool apart = aReason == Gardner::Encounter::Apart;
+    const auto away = apart ? WhereSent(aEntity, apActor) : Gardner::SentAway{};
     if (!apart)
         m_preserved[apActor->formID] = aReason;
     m_weaponDrawUpdates.erase(apActor->formID);
@@ -324,6 +364,7 @@ void CharacterService::KeepOwn(const entt::entity aEntity, Actor* apActor, const
         pForm->SharedInventory = pForm->DisposableInventory = false;
         pForm->Strike = {};
         pForm->OwnFightAt = 0;
+        pForm->OwnSince = std::chrono::steady_clock::now();
         pForm->RouseAt = m_world.GetTick() + 500;
         pForm->ArmedAt = apActor->actorState.IsWeaponDrawn() ? m_world.GetTick() : 0;
     }
@@ -332,6 +373,7 @@ void CharacterService::KeepOwn(const entt::entity aEntity, Actor* apActor, const
     m_world.remove<DeathReview, LocalAnimationComponent, LocalComponent>(aEntity);
     DeleteRemoteEntityComponents(aEntity);
     spdlog::info("Actor {:X} goes its own way in this save, reason {}", apActor->formID, static_cast<uint8_t>(aReason));
+    GoWhereSent(apActor, away);
 }
 
 // A partner's spell never raises a body of this save. Getting up would empty it, and nobody could lay it down again once this
@@ -400,6 +442,7 @@ bool CharacterService::LeaveBody(const entt::entity aEntity, Actor* apActor, con
 void CharacterService::TakeBack(const entt::entity aEntity, Actor* apActor, const uint64_t aSessionEnd) const noexcept
 {
     const auto now = aSessionEnd ? aSessionEnd : m_world.GetTick();
+    const auto away = WhereSent(aEntity, apActor);
     auto* pForm = m_world.try_get<FormIdComponent>(aEntity);
     const auto* pCopy = m_world.try_get<RemoteComponent>(aEntity);
     const bool ready = pForm && pCopy && !apActor->IsDeleted() && !apActor->IsStillLoading() && !apActor->IsDead() && !apActor->IsDragon();
@@ -414,6 +457,7 @@ void CharacterService::TakeBack(const entt::entity aEntity, Actor* apActor, cons
     if (pForm)
     {
         pForm->OwnFightAt = 0;
+        pForm->OwnSince = std::chrono::steady_clock::now();
         pForm->RouseAt = now + 500;
         // StoryService puts the weapon away later, but nothing of it runs without a server.
         const bool armed = apActor->actorState.IsWeaponDrawn();
@@ -422,6 +466,7 @@ void CharacterService::TakeBack(const entt::entity aEntity, Actor* apActor, cons
             apActor->SetWeaponDrawnEx(false);
     }
     apActor->GetExtension()->SetRemote(false);
+    GoWhereSent(apActor, away);
 }
 
 // People get up when they are moved, and nobody minds.
@@ -766,6 +811,13 @@ bool CharacterService::DeleteReplica(const entt::entity aEntity, Actor* apActor)
     return true;
 }
 
+// Whether this one on the way here is a partner's who stands in for this player's own, and not beside them
+static bool WaitsInsteadOf(World& aWorld, const WaitingFor3D& acWaiting, const uint32_t aFormId) noexcept
+{
+    const auto& spawn = acWaiting.SpawnRequest;
+    return aFormId && spawn.StandsFor && !spawn.Beside && aWorld.GetModSystem().GetGameId(spawn.StandsFor) == aFormId;
+}
+
 void CharacterService::OnActorAdded(const ActorAddedEvent& acEvent) noexcept
 {
     Actor* pActor = Cast<Actor>(TESForm::GetById(acEvent.FormId));
@@ -829,7 +881,10 @@ void CharacterService::OnActorAdded(const ActorAddedEvent& acEvent) noexcept
         entity = m_world.create();
     }
 
-    m_world.emplace_or_replace<FormIdComponent>(entity, acEvent.FormId);
+    auto& form = m_world.emplace_or_replace<FormIdComponent>(entity, acEvent.FormId);
+    // Without a server nobody asks for them, and this player already sees them.
+    if (!m_transport.IsOnline())
+        form.OwnSince = std::chrono::steady_clock::now();
     m_world.emplace_or_replace<EarlyAnimationBufferComponent>(entity);
 
     ProcessNewEntity(entity);
@@ -939,9 +994,19 @@ void CharacterService::OnConnected(const ConnectedEvent& acConnectedEvent) const
     for (auto entity : entities)
     {
         auto& formIdComponent = m_world.get<FormIdComponent>(entity);
-        // Encounter instances already in the save have no stable cross-client identity.
+        // Somebody whom a quest of this save has made can stand here already. They are offered to the party a moment later, as soon as
+        // the server knows this player: only then it can tell whether the party has gone on with the very same one meanwhile. A beast
+        // or a body has no such mark, and what is left of a partner's one is nobody's.
         if (formIdComponent.Id >= 0xFF000000)
         {
+            auto* pMade = Cast<Actor>(TESForm::GetById(formIdComponent.Id));
+            if (pMade && !pMade->GetExtension()->IsPlayer() && !pMade->GetExtension()->IsReplica() && !pMade->GetExtension()->IsLeaving() &&
+                !pMade->IsMount() && !pMade->IsDragon() && !pMade->IsDead() && !pMade->GetCommandingActor() && !m_world.all_of<NetworkReplica>(entity))
+            {
+                formIdComponent.AwaitingReady = true;
+                formIdComponent.NextLifeCheck = std::chrono::steady_clock::now() + 2s;
+                continue;
+            }
             m_preserved.emplace(formIdComponent.Id, Gardner::Encounter::PreexistingTemporary);
             m_world.remove<EarlyAnimationBufferComponent>(entity); // no assignment will ever pick these up
             continue;
@@ -958,6 +1023,7 @@ void CharacterService::OnDisconnected(const DisconnectedEvent& acDisconnectedEve
     m_preserved.clear();
     m_lostPlayers.clear();
     m_doubles.clear();
+    m_squads.clear();
     m_guardRecovery.clear();
     m_nextGuardCheck = 0;
     m_nextObserverCheck = 0;
@@ -1291,7 +1357,7 @@ void CharacterService::OnAssignCharacter(const AssignCharacterResponse& acMessag
         pActor->GetExtension()->SetRemote(true);
 
         m_world.remove<EarlyAnimationBufferComponent>(cEntity);
-        InterpolationSystem::Setup(m_world, cEntity);
+        InterpolationSystem::Setup(m_world, cEntity).SentAway.Leave(pActor->position.x, pActor->position.y, pActor->position.z, m_transport.GetLastPollTime());
         AnimationSystem::Setup(m_world, cEntity);
         AnimationSystem::AddActionsForReplay(m_world.get<RemoteAnimationComponent>(cEntity), acMessage.ActionsToReplay);
 
@@ -1365,7 +1431,9 @@ uint32_t CharacterService::StandsFor(const entt::entity aEntity) const noexcept
 void CharacterService::AskForStandIn(const uint32_t aServerId, const uint32_t aFormId) const noexcept
 {
     const auto replicas = m_world.view<NetworkReplica>();
+    const auto waiting = m_world.view<RemoteComponent, WaitingFor3D>(entt::exclude<NetworkReplica, FormIdComponent, LocalComponent>);
     if ((aServerId && Utils::FindEntityByServerId(aServerId)) ||
+        std::any_of(waiting.begin(), waiting.end(), [&](auto entity) { return WaitsInsteadOf(m_world, m_world.get<WaitingFor3D>(entity), aFormId); }) ||
         std::any_of(std::begin(replicas), std::end(replicas), [&](auto entity) { return replicas.get<NetworkReplica>(entity).StandsFor == aFormId && !replicas.get<NetworkReplica>(entity).Beside; }))
         return;
     RequestStandIn request;
@@ -1419,37 +1487,55 @@ bool CharacterService::KeepRemains(const entt::entity aEntity, Actor* apActor) c
     return true;
 }
 
-// The record from which a quest of this save has made somebody, for example a messenger or a soldier
+// The record from which a quest of this save has made somebody, for example a messenger or a soldier. A soldier whom a script has put
+// in the world is there for a moment before he has the part.
 static uint32_t MadeFrom(Actor* apActor) noexcept
 {
     if (!apActor || !apActor->IsTemporary() || apActor->IsDeleted() || apActor->IsDisabled() || apActor->GetExtension()->IsReplica() ||
-        apActor->GetExtension()->IsPlayer() || !apActor->extraData.Contains(ExtraDataType::AliasInstanceArray))
+        apActor->GetExtension()->IsPlayer())
         return 0;
     const auto* pRecord = LeveledNpcSystem::GetOriginalBase(apActor);
     if (!pRecord)
         pRecord = Cast<TESNPC>(apActor->baseForm);
-    return pRecord && !pRecord->IsTemporary() ? pRecord->formID : 0;
+    const uint32_t record = pRecord && !pRecord->IsTemporary() ? pRecord->formID : 0;
+    const auto* pSquad = Gardner::FindSquad(record);
+    return apActor->extraData.Contains(ExtraDataType::AliasInstanceArray) || (pSquad && pSquad->Scripted) ? record : 0;
 }
 
-// Whether a quest of this save has made its own one, who can still play the same part
-bool CharacterService::HasMade(const uint32_t aRecord, const bool aInScene) const noexcept
+// Whether a quest of this save has made its own one, who can still play the same part. A soldier of a squad also counts for a while after
+// he was here. Whoever replaces a fallen one comes after 15 to 30 seconds, and behind a gate the own ones come later than this player.
+bool CharacterService::HasMade(const uint32_t aRecord, const bool aInScene) noexcept
 {
+    const bool squad = Gardner::FindSquad(aRecord);
     const auto view = m_world.view<FormIdComponent>(entt::exclude<NetworkReplica, ObjectComponent, PlayerComponent>);
-    return std::any_of(view.begin(), view.end(), [&](auto entity)
+    const bool here = std::any_of(view.begin(), view.end(), [&](auto entity)
     {
         const uint32_t id = view.get<FormIdComponent>(entity).Id;
         auto* pActor = id >= 0xFF000000 ? Cast<Actor>(TESForm::GetById(id)) : nullptr;
-        if (MadeFrom(pActor) != aRecord || pActor->IsDead() || pActor->IsInCombat())
+        if (MadeFrom(pActor) != aRecord || pActor->IsDead() || pActor->GetCommandingActor()) // Whoever was raised plays no part any more.
+            return false;
+        if (squad)
+            return true;
+        if (pActor->IsInCombat())
             return false;
         const auto* pScene = pActor->GetCurrentScene();
         return !aInScene || (pScene && pScene->isPlaying);
     });
+    if (!squad)
+        return here;
+    const auto now = std::chrono::steady_clock::now();
+    if (here)
+        m_squads[aRecord] = now;
+    const auto it = m_squads.find(aRecord);
+    return it != m_squads.end() && now - it->second < 35s;
 }
 
 // Two saves on the same step of a quest have each made a messenger of their own. Only this save's one gets through his part
 // here, and two of them would say everything twice. The partner sees theirs. That is about scenes only. Some come in peace and
 // attack later, and the party fights them together, so the partner's one is back as soon as either of the two fights. After ten quiet
 // seconds the scene can go on, and it belongs to this save's one again.
+// The soldiers of a squad are on the same side in every save. Each player has their own ones, on the march and in the fight, and never sees
+// two groups.
 void CharacterService::HideDoubles() noexcept
 {
     const auto now = std::chrono::steady_clock::now();
@@ -1475,8 +1561,9 @@ void CharacterService::HideDoubles() noexcept
         auto& replica = view.get<NetworkReplica>(entity);
         // Whoever has fallen stays where they lie.
         const auto* pActor = Cast<Actor>(TESForm::GetById(view.get<FormIdComponent>(entity).Id));
-        const bool quiet = replica.MadeFrom && !(pActor && pActor->IsDead()) && !view.get<RemoteComponent>(entity).WeaponDrawn && HasMade(replica.MadeFrom, true);
-        if (quiet && replica.Returned)
+        const bool squad = Gardner::FindSquad(replica.MadeFrom);
+        const bool quiet = replica.MadeFrom && !(pActor && pActor->IsDead()) && (squad || !view.get<RemoteComponent>(entity).WeaponDrawn) && HasMade(replica.MadeFrom, true);
+        if (quiet && replica.Returned && !squad)
         {
             if (replica.QuietSince == std::chrono::steady_clock::time_point{})
                 replica.QuietSince = now;
@@ -1527,6 +1614,16 @@ void CharacterService::OnCharacterSpawn(const CharacterSpawnRequest& acMessage) 
 
     if (OwnershipSystem::AcceptOwnerUpdate(m_world, acMessage.ServerId, acMessage.OwnershipEpoch))
         return;
+
+    // Somebody whose body has never come about, or who has lost it, must not keep out the next one.
+    if (const auto entity = acMessage.IsPlayer ? std::nullopt : Utils::FindEntityByServerId(acMessage.ServerId);
+        entity && m_world.all_of<RemoteComponent, WaitingFor3D>(*entity) && !m_world.any_of<FormIdComponent, LocalComponent>(*entity) &&
+        m_world.get<RemoteComponent>(*entity).OwnershipEpoch <= acMessage.OwnershipEpoch &&
+        !Cast<Actor>(TESForm::GetById(m_world.get<RemoteComponent>(*entity).CachedRefId)))
+    {
+        spdlog::info("Actor {:X} has no body here yet and is announced anew", acMessage.ServerId);
+        m_world.destroy(*entity);
+    }
 
     auto remoteView = m_world.view<RemoteComponent>();
     const auto remoteItor = std::find_if(std::begin(remoteView), std::end(remoteView), [remoteView, Id = acMessage.ServerId](auto entity) { return remoteView.get<RemoteComponent>(entity).Id == Id; });
@@ -1680,7 +1777,7 @@ void CharacterService::OnCharacterSpawn(const CharacterSpawnRequest& acMessage) 
 
     const uint32_t cMade = acMessage.MadeFrom && !acMessage.StandsFor && !acMessage.IsPlayerSummon ? m_world.GetModSystem().GetGameId(acMessage.MadeFrom) : 0;
     const bool cKnown = m_doubles.contains(acMessage.ServerId);
-    if (cMade && !acMessage.IsWeaponDrawn && !acMessage.IsDead && (cKnown ? m_doubles[acMessage.ServerId] && HasMade(cMade, false) : HasMade(cMade, true)))
+    if (Gardner::FindSquad(cMade) ? HasMade(cMade, false) : cMade && !acMessage.IsWeaponDrawn && !acMessage.IsDead && (cKnown ? m_doubles[acMessage.ServerId] && HasMade(cMade, false) : HasMade(cMade, true)))
     {
         spdlog::info("Left out actor {:X} made from {:X}, a quest of this save has made its own one", acMessage.ServerId, cMade);
         m_doubles[acMessage.ServerId] = cMade;
@@ -1691,10 +1788,18 @@ void CharacterService::OnCharacterSpawn(const CharacterSpawnRequest& acMessage) 
 
     const auto entity = m_world.create();
     prepare(entity, 0);
+    // A dragon is announced from far away, but the game deletes whoever is put into land that it has not loaded.
+    if (!acMessage.IsPlayerSummon && PlayerCharacter::Get()->GetWorldSpace() && !InPlayerGrid(acMessage.Position))
+    {
+        spdlog::info("Actor {:X} base {:X} is still far away and gets a body on the way here, dead {}", acMessage.ServerId, acMessage.BaseId.BaseId, acMessage.IsDead);
+        return;
+    }
     auto* const pActor = CreateCharacterForEntity(entity);
     if (!pActor)
     {
-        m_world.destroy(entity);
+        // Whoever only lost the body gets another try in a moment.
+        if (!m_world.get<WaitingFor3D>(entity).BodyLost)
+            m_world.destroy(entity);
         return;
     }
     m_world.get<RemoteComponent>(entity).CachedRefId = pActor->formID;
@@ -1974,6 +2079,7 @@ void CharacterService::OnOwnershipTransfer(const NotifyOwnershipTransfer& acMess
         }
         ApplyLeveledNpcPick(pActor, acMessage.LeveledNpcPickId);
 
+        const auto away = WhereSent(cEntity, pActor);
         DeleteRemoteEntityComponents(cEntity);
         // The server still has the former owner's factions. RunFactionsUpdates sends those of this save.
         m_world.emplace_or_replace<CacheComponent>(cEntity);
@@ -1998,6 +2104,7 @@ void CharacterService::OnOwnershipTransfer(const NotifyOwnershipTransfer& acMess
         // Corroborate the server's handoff with a direct, recent hit from
         // this player in this binding. Native crime and faction rules stay local.
         auto& form = m_world.get<FormIdComponent>(cEntity);
+        form.OwnSince = std::chrono::steady_clock::now();
         // Somebody with plans in this save goes on with them. An enemy whom this player has woken from an ambush has slept on
         // until now, because the former owner's player has not come that far.
         if (form.Want.Kind >= Gardner::Need::Company || (Gardner::Fights(form.Want.Kind) && !pActor->IsInCombat()))
@@ -2040,6 +2147,7 @@ void CharacterService::OnOwnershipTransfer(const NotifyOwnershipTransfer& acMess
             pActor->StartCombat(there ? pVictim : pPlayer);
         }
         spdlog::info("Gained ownership of actor {:X} at epoch {}", acMessage.ServerId, acMessage.OwnershipEpoch);
+        GoWhereSent(pActor, away);
         return;
     }
 
@@ -2167,7 +2275,7 @@ void CharacterService::OnNotifyDrawWeapon(const NotifyDrawWeapon& acMessage) noe
     const auto entity = OwnershipSystem::AcceptRemoteUpdate(m_world, acMessage.Id, acMessage.OwnershipEpoch);
     if (!entity)
     {
-        if (acMessage.IsWeaponDrawn)
+        if (const auto it = m_doubles.find(acMessage.Id); acMessage.IsWeaponDrawn && it != m_doubles.end() && !Gardner::FindSquad(it->second))
             ShowAgain(acMessage.Id);
         return;
     }
@@ -2382,7 +2490,11 @@ void CharacterService::WatchCopies() noexcept
         if (copy.Watch.DrawAgain(copy.WeaponDrawn, armed, now))
         {
             m_weaponDrawUpdates[id] = {true};
-            spdlog::info("The copy of actor {:X} has no weapon in hand and its owner's one has, telling it again, try {}", id, copy.Watch.Draws);
+            // An enemy that changed hands while it climbed out of its lair can hang in that pose and refuse every move from then on.
+            const bool stuck = copy.Watch.Draws > 1 && !pActor->GetCurrentScene() && !pActor->IsMount();
+            if (stuck)
+                view.get<RemoteAnimationComponent>(entity).ResetAnimationGraphForReplay = true;
+            spdlog::info("The copy of actor {:X} has no weapon in hand and its owner's one has, telling it again, try {}, from the start {}", id, copy.Watch.Draws, stuck);
         }
 
         const uint64_t stands = copy.Watch.Stands(pActor->position.x, pActor->position.y, pActor->position.z, now);
@@ -3330,6 +3442,51 @@ static bool IsLineVoicedByLocalScene(BGSScene* pScene, const GameId& acSceneId, 
     return !IsPhaseStuckOnRemotePackage(pScene, cPhase);
 }
 
+// Whether somebody of this save can speak in this part of the scene
+static bool HasOwnSpeaker(BGSScene* apScene, const uint32_t aPhase) noexcept
+{
+    for (const BGSSceneAction* pAction : apScene->actions)
+    {
+        if (!pAction || pAction->GetType() != BGSSceneAction::Type::kDialogue || !pAction->IsInPhase(aPhase))
+            continue;
+        auto* pActor = Cast<Actor>(apScene->owningQuest ? apScene->owningQuest->GetAliasedRef(pAction->actorId) : nullptr);
+        if (pActor && !pActor->IsDead() && !pActor->IsDeleted() && !pActor->IsDisabled() && !pActor->IsStillLoading() && pActor->GetNiNode() &&
+            !pActor->GetExtension()->IsRemote())
+            return true;
+    }
+    return false;
+}
+
+// Whether this save's quest is at another part of its story than a partner's line. The same role can't be in two scenes at once, so
+// guards who mourn a comrade here don't storm a tower with the partner's ones. Scenes of other people in the same quest go on
+// beside each other. One that waits for a partner's step does not count, because the partner is already past it.
+static bool PlaysAnotherPart(BGSScene* apScene) noexcept
+{
+    auto* pQuest = apScene && !apScene->isPlaying ? apScene->owningQuest : nullptr;
+    if (!pQuest)
+        return false;
+    for (BGSScene* pOther : pQuest->scenes)
+    {
+        if (!pOther || pOther == apScene || !pOther->isPlaying || (pOther->currentPhaseIndex < pOther->phases.length && IsPhaseStuckOnRemotePackage(pOther, pOther->currentPhaseIndex)))
+            continue;
+        for (const uint32_t role : pOther->actorIds)
+            for (const uint32_t wanted : apScene->actorIds)
+                if (role == wanted)
+                    return true;
+    }
+    return false;
+}
+
+// Whether this save's own quest gives somebody a part in a scene that it has not come to yet, or that is over here. The quest runs, but the
+// scene does not play. A partner's words from there would be the wrong ones out of this mouth. Small talk belongs to quests without a story.
+static bool HasPartLater(BGSScene* apScene, const Actor* apActor) noexcept
+{
+    auto* pQuest = apScene && !apScene->isPlaying ? apScene->owningQuest : nullptr;
+    if (!pQuest || !pQuest->IsRunning() || pQuest->stages.Size() < 2)
+        return false;
+    return std::any_of(apScene->actorIds.begin(), apScene->actorIds.end(), [&](const uint32_t aRole) { return pQuest->GetAliasedRef(aRole) == apActor; });
+}
+
 // The body that shows somebody of a partner's game here, which can also be a stand-in
 static Actor* FindSpeaker(const World& aWorld, const std::optional<entt::entity> aEntity) noexcept
 {
@@ -3381,6 +3538,15 @@ static Gardner::Listener ListenTo(World& aWorld, const entt::entity aEntity, Act
     // A partner's companion has no part in the scenes of this save. If the same one plays here, this save's own companion has the line.
     else if (acSceneId && apActor->GetExtension()->IsBeside() &&
              IsLineVoicedByLocalScene(Cast<BGSScene>(TESForm::GetById(aWorld.GetModSystem().GetGameId(acSceneId))), acSceneId, aScenePhase))
+        here.Scene = Stage::Own;
+    // The same goes for a guard whom each save has made. If the one of this save has fallen, nobody here says it, and the partner's one does.
+    else if (auto* pSame = acSceneId ? Cast<BGSScene>(TESForm::GetById(aWorld.GetModSystem().GetGameId(acSceneId))) : nullptr;
+             IsLineVoicedByLocalScene(pSame, acSceneId, aScenePhase) && HasOwnSpeaker(pSame, aScenePhase))
+        here.Scene = Stage::Own;
+    else if (acSceneId && PlaysAnotherPart(Cast<BGSScene>(TESForm::GetById(aWorld.GetModSystem().GetGameId(acSceneId)))))
+        here.Scene = Stage::Own;
+    // The two games keep somebody apart because their stories differ.
+    else if (acSceneId && aApart && !here.Copy && HasPartLater(Cast<BGSScene>(TESForm::GetById(aWorld.GetModSystem().GetGameId(acSceneId))), apActor))
         here.Scene = Stage::Own;
     return here;
 }
@@ -3445,6 +3611,15 @@ void CharacterService::SpeakLine(const NotifyDialogue& acMessage, const bool aAg
     auto& speech = m_world.get<FormIdComponent>(*entity).Spoken;
     if (!Gardner::Hears(cWords, cLine, cHere, speech, cNow))
     {
+        // Skyrim starts every line twice, and only the second start tells that it belongs to a scene.
+        if (Gardner::TakesBack(cLine, cHere, speech, cNow))
+        {
+            pActor->StopCurrentDialogue(true);
+            speech.Until = cNow;
+        }
+        // The first start may still wait for its lips.
+        if (cHere.Scene == Gardner::Listener::Stage::Own)
+            std::erase_if(m_unspoken, [&](const auto& acUnspoken) { return acUnspoken.Line.ServerId == acMessage.ServerId && acUnspoken.Line.SoundFilename == acMessage.SoundFilename; });
         speech.RefusedAt = cNow;
         if (Gardner::TakesBackText(speech, cNow) && m_texts.erase(pActor->formID))
             HideText(pActor->formID);
@@ -3454,8 +3629,9 @@ void CharacterService::SpeakLine(const NotifyDialogue& acMessage, const bool aAg
         return;
     }
 
-    if (acMessage.SceneId)
-        spdlog::info("Playing shared scene {:X}:{:X} phase {} on actor {:X}", acMessage.SceneId.ModId, acMessage.SceneId.BaseId, acMessage.ScenePhase, pActor->formID);
+    if (acMessage.SceneId || cHere.Apart)
+        spdlog::info("Playing shared scene {:X}:{:X} phase {} on actor {:X}, menu {}, apart {}, own words {}, file: {}", acMessage.SceneId.ModId, acMessage.SceneId.BaseId, acMessage.ScenePhase,
+                     pActor->formID, acMessage.MenuSpeaker, cHere.Apart, speech.Speaking(cNow) && !speech.Relayed, acMessage.SoundFilename);
     std::erase_if(m_unspoken, [&](const auto& acUnspoken) { return acUnspoken.Line.ServerId == acMessage.ServerId; });
     pActor->StopCurrentDialogue(true);
     const float cLength = pActor->SpeakSound(acMessage.SoundFilename.c_str());
@@ -3767,11 +3943,14 @@ void CharacterService::RequestServerAssignment(const entt::entity aEntity) const
 
     static uint32_t sCookieSeed = 0;
 
-    const auto& formIdComponent = m_world.get<FormIdComponent>(aEntity);
+    auto& formIdComponent = m_world.get<FormIdComponent>(aEntity);
 
     auto* pActor = Cast<Actor>(TESForm::GetById(formIdComponent.Id));
     if (!pActor || !pActor->parentCell || IsLocalOnly(formIdComponent.Id))
         return;
+    const auto seen = std::chrono::steady_clock::now();
+    if (formIdComponent.OwnSince == std::chrono::steady_clock::time_point{})
+        formIdComponent.OwnSince = seen;
 
     TESNPC* pNpc = Cast<TESNPC>(pActor->baseForm);
     if (!pNpc)
@@ -3884,11 +4063,15 @@ void CharacterService::RequestServerAssignment(const entt::entity aEntity) const
     if (!isPlayer)
     {
         message.Need = m_world.GetStoryService().NeedOf(aEntity, pActor);
+        message.Errand = formIdComponent.Want.What;
         message.Apart = formIdComponent.Apart;
+        message.Settled = seen - formIdComponent.OwnSince >= 10s;
         message.Along = formIdComponent.Along;
-        // The party fights all enemies together, also those of two saves.
+        // The party fights all enemies together, also those of two saves. A soldier at this player's side stays one, even if he has been
+        // hit by accident or still has a fine to collect.
         const auto* pPlaced = isTemporary ? nullptr : LeveledNpcSystem::GetOriginalBase(pActor);
-        if (const uint32_t record = pPlaced ? pPlaced->formID : Gardner::Fights(message.Need) || message.IsPlayerSummon ? 0 : MadeFrom(pActor))
+        const uint32_t made = message.IsPlayerSummon ? 0 : MadeFrom(pActor);
+        if (const uint32_t record = pPlaced ? pPlaced->formID : Gardner::Fights(message.Need) && !Gardner::FindSquad(made) ? 0 : made)
             m_world.GetModSystem().GetServerModId(record, message.MadeFrom);
         // The server hears of this fight only with the next list of needs. Whoever gets the NPC before that has to know as well
         // that the weapon is not for its post.
@@ -3904,6 +4087,8 @@ void CharacterService::RequestServerAssignment(const entt::entity aEntity) const
     if (!isTemporary && !isPlayer && !message.CurrentActorData.IsDead && !message.IsPlayerSummon && !message.IsMount)
         message.Outlasts = m_world.GetStoryService().FallsLate(pActor, formIdComponent) ? Gardner::Outlasts::FallsToo :
             Gardner::OutlastsOf(message.Need, m_world.GetStoryService().TooEarly(pActor), EligibleEncounter(pActor), formIdComponent.Waited);
+    if (!isTemporary && !isPlayer)
+        message.HeldFor = m_world.GetStoryService().HeldFor(pActor);
     message.LatestAction = pExtension->LatestAnimation;
     AnimationSystem::EncodeTarget(m_world, message.LatestAction);
     pActor->SaveAnimationVariables(message.LatestAction.Variables);
@@ -4090,6 +4275,14 @@ Actor* CharacterService::CreateCharacterForEntity(entt::entity aEntity) const no
     pActor->rotation.z = acMessage.Rotation.y;
     if (auto* pCell = PlayerCharacter::Get()->parentCell; pCell && !acMessage.IsPlayer)
         pActor->MoveTo(pCell, pInterpolationComponent->Position);
+    if (!acMessage.IsPlayer && (!pActor->formID || pActor->IsDeleted()))
+    {
+        spdlog::warn("The game has deleted the new body of actor {:X}", remoteComponent.Id);
+        m_world.remove<NetworkReplica>(aEntity);
+        remoteComponent.CachedRefId = 0;
+        m_world.get<WaitingFor3D>(aEntity).BodyLost = true;
+        return nullptr;
+    }
     pActor->SetActorValues(acMessage.InitialActorValues);
 
     pActor->GetExtension()->SetPlayer(acMessage.IsPlayer);
@@ -5005,13 +5198,46 @@ void CharacterService::RunSpawnUpdates() const noexcept
                 actor->QueueUpdate();
             continue;
         }
-        if (pending.PlacementAttempts >= 3 || remote.Id != spawn.ServerId || remote.OwnershipEpoch != spawn.OwnershipEpoch ||
-            now < pending.PlacedAt || now - pending.PlacedAt < 1000)
+        // Nothing moves somebody without a body, so only the news from the owner tell where they are by now.
+        auto& motion = m_world.get<InterpolationComponent>(entity);
+        const bool bodiless = !remote.CachedRefId && !m_world.all_of<NetworkReplica>(entity);
+        if (bodiless && !motion.TimePoints.empty())
+            motion.Position = motion.TimePoints.back().Position;
+        // From further away there are no news, not even of a death. The server announces them once more when this player comes back.
+        // Their own one may be here by now as well.
+        const uint32_t own = bodiless && spawn.StandsFor ? m_world.GetModSystem().GetGameId(spawn.StandsFor) : 0;
+        if (const auto* pOwn = own ? Cast<Actor>(TESForm::GetById(own)) : nullptr;
+            bodiless && (!AtPlayersPlace(m_world, spawn.WorldSpaceId, spawn.CellId) || (player->GetWorldSpace() && !InPlayerGrid(motion.Position, spawn.IsDragon)) ||
+                         (WaitsInsteadOf(m_world, pending, own) && FindForm(m_world, own) && !(pOwn && pOwn->IsDead()))))
+        {
+            spdlog::info("Actor {:X} gets no body here, they are out of sight or this player's own one has come", remote.Id);
+            m_world.destroy(entity);
             continue;
-
-        const auto& position = m_world.get<InterpolationComponent>(entity).Position;
+        }
+        // In a room nobody announces them again, so whoever keeps losing the body gets some more tries over the next minute.
+        const bool spent = pending.PlacementAttempts >= 3;
+        if (pending.PlacementAttempts >= (bodiless && pending.BodyLost ? 15u : 3u) || remote.Id != spawn.ServerId || remote.OwnershipEpoch != spawn.OwnershipEpoch ||
+            now < pending.PlacedAt || now - pending.PlacedAt < (spent ? 5000u : 1000u))
+            continue;
+        const auto& position = motion.Position;
         if (!AtPlayersPlace(m_world, spawn.WorldSpaceId, spawn.CellId) || (player->GetWorldSpace() && !InPlayerGrid(position)))
             continue;
+        if (bodiless)
+        {
+            pending.PlacedAt = now;
+            ++pending.PlacementAttempts;
+            if (auto* pMade = CreateCharacterForEntity(entity))
+            {
+                remote.CachedRefId = pMade->formID;
+                auto& replica = m_world.get<NetworkReplica>(entity);
+                replica.MadeFrom = spawn.MadeFrom && !spawn.StandsFor ? m_world.GetModSystem().GetGameId(spawn.MadeFrom) : 0;
+                replica.Returned = m_doubles.contains(remote.Id);
+                spdlog::info("Actor {:X} has come near and gets the body {:X}, dead {}", remote.Id, pMade->formID, spawn.IsDead);
+                if (spawn.DiedInSession && spawn.IsDead)
+                    ReviewWildCatchup(m_world, entity, pMade, remote.Id, remote.OwnershipEpoch, spawn.LeveledNpcPickId, spawn.InventoryContent, false);
+            }
+            continue;
+        }
 
         pending.PlacedAt = now;
         auto* actor = Cast<Actor>(TESForm::GetById(remote.CachedRefId));

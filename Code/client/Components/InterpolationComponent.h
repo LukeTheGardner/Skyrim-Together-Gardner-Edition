@@ -36,4 +36,5 @@ struct InterpolationComponent
     uint64_t StationTick{};
     Gardner::StationaryStride Stride{};
     Gardner::Halt Halt{};
+    Gardner::SentAway SentAway{};
 };

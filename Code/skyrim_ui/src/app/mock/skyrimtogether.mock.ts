@@ -154,6 +154,32 @@ export class SkyrimtogetherMock extends EventEmitter implements SkyrimTogether {
     }
   }
 
+  /** One friend after the other shows another of the possible answers. */
+  requestShelves(playerId: number): void {
+    const answers: [any[], number][] = [
+      [
+        [
+          [
+            'Breezehome',
+            [
+              [['Song of Hrormir', 1], ['The Lusty Argonian Maid, v1', 2]],
+              [['<b>Kolb & the Dragon</b>', 1]],
+              [],
+            ],
+          ],
+          ['Hjerim', []],
+        ],
+        2,
+      ],
+      [[], 0],
+      [[['Honeyside', [[], []]]], 0],
+    ];
+    const answer = answers[playerId % 4];
+    if (answer) {
+      setTimeout(() => this.emit('showShelves', playerId, ...answer), 300);
+    }
+  }
+
   launchParty(): void {
     if (this.connected) {
       this.emit('partyCreated');

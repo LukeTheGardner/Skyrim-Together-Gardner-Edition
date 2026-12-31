@@ -265,6 +265,11 @@ bool GameServer::SeparatesWorlds() const noexcept
     return bSeparateWorlds;
 }
 
+bool GameServer::SharesHomes() const noexcept
+{
+    return bSyncPlayerHomes;
+}
+
 bool GameServer::AllowsPvp() const noexcept
 {
     return bEnablePvp;

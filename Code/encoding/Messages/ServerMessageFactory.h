@@ -49,8 +49,12 @@
 #include <Messages/NotifyNpcApart.h>
 #include <Messages/NotifyPartyReturn.h>
 #include <Messages/NotifyQuestStep.h>
+#include <Messages/NotifyOwnWords.h>
+#include <Messages/NotifyMissionSync.h>
+#include <Messages/NotifyMissionRecall.h>
 #include <Messages/NotifyBossWound.h>
 #include <Messages/NotifyBodyRest.h>
+#include <Messages/NotifyShelves.h>
 #include <Messages/NotifyTableware.h>
 #include <Messages/NotifyChatMessageBroadcast.h>
 #include <Messages/TeleportCommandResponse.h>
@@ -88,7 +92,8 @@ struct ServerMessageFactory
             NotifyProjectileLaunch, NotifyInterruptCast, NotifyAddTarget, NotifyScriptAnimation, NotifyDrawWeapon, NotifyMount, NotifyNewPackage, NotifyRespawn, NotifySyncExperience, NotifyEquipmentChanges, NotifyChatMessageBroadcast, TeleportCommandResponse, NotifyPlayerRespawn, NotifyDialogue,
             NotifySubtitle, NotifyPlayerDialogue, NotifyActorTeleport, NotifyPlayerLeft, NotifyPlayerJoined, NotifyDialogue, NotifySubtitle, NotifyPlayerDialogue, NotifyPlayerLevel, NotifyPlayerCellChanged, NotifyTeleport, NotifyPlayerHealthUpdate, NotifySettingsChange,
             NotifyWeatherChange, NotifySetWaypoint, NotifyRemoveWaypoint, NotifySetTimeResult, NotifyRemoveSpell, NotifyActionEvents,
-            NotifyRescue, NotifyPartyTrade, NotifyRideSeat, NotifyNpcApart, NotifyPartyReturn, NotifyTimeSkip, NotifyQuestStep, NotifyBossWound, NotifyBodyRest>;
+            NotifyRescue, NotifyPartyTrade, NotifyRideSeat, NotifyNpcApart, NotifyPartyReturn, NotifyTimeSkip, NotifyQuestStep, NotifyBossWound, NotifyBodyRest, NotifyShelves, NotifyOwnWords,
+            NotifyMissionSync, NotifyMissionRecall>;
 
         return s_visitor(std::forward<T>(func));
     }

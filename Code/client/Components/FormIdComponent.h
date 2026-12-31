@@ -53,6 +53,8 @@ struct FormIdComponent
     bool Apart{};
     // The server's number of that shared one
     uint32_t ApartFrom{};
+    // When this player's own one was first there, or came back from being a copy
+    std::chrono::steady_clock::time_point OwnSince{};
     // The actor stood still as a copy. Their plans have to be looked at again.
     uint64_t RouseAt{};
     // Came to this game with a weapon in hand. That may be left from a fight of the partner's.

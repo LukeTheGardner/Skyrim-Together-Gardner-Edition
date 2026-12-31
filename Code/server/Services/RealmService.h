@@ -5,6 +5,8 @@
 #include <Gardner/RetiredEncounters.h>
 #include <Gardner/RetiredTreasure.h>
 #include <map>
+#include <string>
+#include <vector>
 
 struct World;
 struct Player;
@@ -33,6 +35,9 @@ public:
         Gardner::OpenedWays Ways;
     };
     Memory& Remember(Gardner::Realm aRealm) noexcept { return m_memories[aRealm]; }
+
+    // The names of everybody who belongs to a world, also of those who are only loading a save right now.
+    [[nodiscard]] std::vector<std::string> MembersOf(Gardner::Realm aRealm) const noexcept;
 
 private:
     void OnPlayerJoin(const PlayerJoinEvent& acEvent) noexcept;

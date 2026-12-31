@@ -1,8 +1,8 @@
 # Source revisions and notices
 
-Gardner CD v2.6.2 is a modified snapshot based on [TiltedEvolution v1.8.4](https://github.com/tiltedphoques/TiltedEvolution/tree/54b3a858e228dc8807ed65bc3f9ac3c3f81b610d). The Gardner source revision before preparing this snapshot was `f23eb7565f3976a93d837ae179e55dafcd4d0aa0`. These revision identifiers describe the inputs. The new Git history starts at the prepared snapshot.
+Gardner CD v2.10.0 is a modified fork of [TiltedEvolution v1.8.4](https://github.com/tiltedphoques/TiltedEvolution/tree/54b3a858e228dc8807ed65bc3f9ac3c3f81b610d). This source update applies the Gardner code changes between revisions `f23eb7565f3976a93d837ae179e55dafcd4d0aa0` and `aad3145140258597e022fb84ab0e815b1a563912` to the public v2.6.2 tree. These identifiers describe the inputs. Use the public checkout’s commit ID to build matching clients and servers.
 
-The fork changes co-op progression, actor and inventory synchronization, networking, the overlay and the launcher. Release preparation made the host profile and optional diagnostics portable, retained the isolated player setup, anonymized a test fixture, removed obsolete submodule declarations, build caches and upstream release automation, and added build and setup instructions. The upstream [changelog](CHANGELOG.md) records the older project history.
+The update adds party journal comparison, dialogue recovery checks, travel and home changes, overlay controls and tests. It preserves the public fork’s portable profile and diagnostics paths, untimed launcher-hosted sessions and launcher shutdown checks. The bundled library sources are unchanged. The upstream [changelog](CHANGELOG.md) records the older project history.
 
 ## Bundled source
 

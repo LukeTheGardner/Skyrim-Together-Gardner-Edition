@@ -719,11 +719,22 @@ void ActorValueService::OnHealthChangeBroadcast(const NotifyHealthChangeBroadcas
     }
 }
 
+// Somebody who is on the way here has no body yet. It gets what the owner says until then.
+static ActorValues* ForLater(World& aWorld, const std::optional<entt::entity>& acEntity) noexcept
+{
+    auto* pPending = acEntity && !aWorld.all_of<FormIdComponent>(*acEntity) ? aWorld.try_get<WaitingFor3D>(*acEntity) : nullptr;
+    return pPending && !pPending->SpawnRequest.IsPlayer && !pPending->SpawnRequest.IsDead ? &pPending->SpawnRequest.InitialActorValues : nullptr;
+}
+
 void ActorValueService::OnActorValueChanges(const NotifyActorValueChanges& acMessage) const noexcept
 {
     if (!acMessage.ValuesDecoded || !Gardner::ActorValuePolicy::Valid(acMessage.Values))
         return;
     const auto entity = OwnershipSystem::AcceptRemoteUpdate(m_world, acMessage.Id, acMessage.OwnershipEpoch);
+    if (auto* pLater = ForLater(m_world, entity))
+        for (const auto& [key, value] : acMessage.Values)
+            if (!Gardner::LocalDisposition(key) && key != ActorValueInfo::kDragonSouls && std::isfinite(value) && (key != ActorValueInfo::kHealth || value > 0.f))
+                pLater->ActorValuesList[key] = value;
     const auto* pFormIdComponent = entity ? m_world.try_get<FormIdComponent>(*entity) : nullptr;
     if (!pFormIdComponent)
         return;
@@ -811,6 +822,10 @@ void ActorValueService::OnActorMaxValueChanges(const NotifyActorMaxValueChanges&
     if (!acMessage.ValuesDecoded || !Gardner::ActorValuePolicy::Valid(acMessage.Values))
         return;
     const auto entity = OwnershipSystem::AcceptRemoteUpdate(m_world, acMessage.Id, acMessage.OwnershipEpoch);
+    if (auto* pLater = ForLater(m_world, entity))
+        for (const auto& [key, value] : acMessage.Values)
+            if (!Gardner::LocalDisposition(key) && key != ActorValueInfo::kDragonSouls && std::isfinite(value))
+                pLater->ActorMaxValuesList[key] = value;
     const auto* pFormIdComponent = entity ? m_world.try_get<FormIdComponent>(*entity) : nullptr;
     if (!pFormIdComponent)
         return;
@@ -874,6 +889,9 @@ void ActorValueService::OnDeathStateChange(const NotifyDeathStateChange& acMessa
         spdlog::info(
             "Dropped death state {} for server id {:X} at epoch {}, entity found: {}, has form id: {}, waiting for 3D: {}", acMessage.IsDead, acMessage.Id, acMessage.OwnershipEpoch,
             cEntity.has_value(), cEntity && m_world.all_of<FormIdComponent>(*cEntity), cEntity && m_world.all_of<WaitingFor3D>(*cEntity));
+        // Whoever a partner has raised is no double any more.
+        if (!cEntity && acMessage.Raised && !acMessage.IsDead)
+            m_world.GetCharacterService().ShowAgain(acMessage.Id);
         return;
     }
 

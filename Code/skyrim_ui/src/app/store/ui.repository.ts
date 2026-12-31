@@ -10,6 +10,7 @@ interface UiProps {
   hideVersionMismatchedServers: boolean;
   hideFullServers: boolean;
   hidePasswordProtectedServers: boolean;
+  shelvesOf: { id: number; name: string } | null;
 }
 
 const uiStore = createStore(
@@ -21,7 +22,8 @@ const uiStore = createStore(
     connectName: null,
     hideVersionMismatchedServers: true,
     hideFullServers: true,
-    hidePasswordProtectedServers: true
+    hidePasswordProtectedServers: true,
+    shelvesOf: null,
   }),
 );
 
@@ -102,6 +104,18 @@ export class UiRepository {
       ...state,
       hidePasswordProtectedServers,
     }))
+  }
+
+  getShelvesOf() {
+    return uiStore.getValue().shelvesOf;
+  }
+
+  openShelvesView(id: number, name: string) {
+    uiStore.update(state => ({
+      ...state,
+      view: View.FRIEND_SHELVES,
+      shelvesOf: { id, name },
+    }));
   }
 
   openConnectWithPasswordView(connectIp: string, connectPort: number, connectName: string) {

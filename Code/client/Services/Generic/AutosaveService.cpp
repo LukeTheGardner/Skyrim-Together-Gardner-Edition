@@ -130,7 +130,7 @@ bool AutosaveService::IsQuiet() const noexcept
         !BSInputEnableManager::IsMovementControlsEnabled())
         return false;
     // Whoever visits a friend in their home can't open its door. Alone with such a save, they would never get out.
-    if (auto* pKey = TESForm::GetById(Gardner::TownHomeKey(pPlayer->parentCell->formID)); pKey && !pPlayer->GetItemCountInInventory(pKey))
+    if (auto* pKey = TESForm::GetById(Gardner::HomeKey(pPlayer->parentCell->formID)); pKey && !pPlayer->GetItemCountInInventory(pKey))
         return false;
     // With partners around, most of these don't stop the game.
     for (const char* pName : {"Dialogue Menu", "BarterMenu", "ContainerMenu", "InventoryMenu", "MagicMenu", "FavoritesMenu", "GiftMenu", "Training Menu", "MapMenu",

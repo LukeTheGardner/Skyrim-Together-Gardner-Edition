@@ -15,12 +15,13 @@ using Forms = System.Windows.Forms;
 
 [assembly: AssemblyTitle("Skyrim Together - Gardner Edition")]
 [assembly: AssemblyProduct("Gardner CD")]
-[assembly: AssemblyVersion("2.6.2.0")]
+[assembly: AssemblyVersion("2.10.0.0")]
 
 namespace GardnerPlayer
 {
     internal sealed class Panel
     {
+        const string InstallFolder = "CD-2.10.0";
         readonly Window window;
         readonly TextBox game, library, location;
         readonly TextBlock status;
@@ -61,8 +62,8 @@ namespace GardnerPlayer
             install = Button("Install");
             copy = Button("CopyInvite");
             progress = Element<ProgressBar>("Progress");
-            pointer = Path.Combine(storage, "location-262.txt");
-            home = Path.Combine(storage, "CD-2.6.2");
+            pointer = Path.Combine(storage, "location-2100.txt");
+            home = Path.Combine(storage, InstallFolder);
             try
             {
                 if (File.Exists(pointer)) {
@@ -76,10 +77,10 @@ namespace GardnerPlayer
             Button("PickGame").Click += delegate { Pick(game, "Skyrim Special Edition|SkyrimSE.exe"); };
             Button("PickLibrary").Click += delegate { Pick(library, "Address Library|versionlib-*.bin"); };
             Button("PickFolder").Click += delegate {
-                using (var dialog = new Forms.FolderBrowserDialog { Description = "Select a drive or folder. Gardner will use a separate CD-2.6.2 folder inside it." })
+                using (var dialog = new Forms.FolderBrowserDialog { Description = "Select a drive or folder. Gardner will use a separate " + InstallFolder + " folder inside it." })
                 {
                     if (dialog.ShowDialog() == Forms.DialogResult.OK)
-                        location.Text = Path.Combine(dialog.SelectedPath, "CD-2.6.2");
+                        location.Text = Path.Combine(dialog.SelectedPath, InstallFolder);
                 }
             };
             Element<Hyperlink>("GetLibrary").Click += delegate {
@@ -246,10 +247,10 @@ namespace GardnerPlayer
             Element<TextBlock>("RoleTitle").Text = host ? "Invite up to two friends" : join ? "Join a friend" : "Start your adventure";
             Element<TextBlock>("RoleHint").Text = host
                 ? "No time limit. Closing Skyrim ends the session. Share your invite privately."
-                : join ? "Use the same private network as your host. Paste the full invite into the box below."
+                : join ? "Use the same build and private network as your host. Paste the full CD2100 invite below."
                 : "Start a new character or load a co-op save without opening a server.";
             launch.Content = host ? "_Copy invite and host" : join ? "_Join and start Skyrim" : "_Start Skyrim";
-            Note(host ? "Hosting opens UDP port 10578 on this PC. Share the invite only with your group." : "Ready to play.");
+            Note(host ? "Hosting opens UDP 10578 on all IPv4 interfaces. Use a trusted private network." : "Ready to play.");
         }
         void GameControls(bool enabled)
         {
@@ -305,7 +306,7 @@ namespace GardnerPlayer
             try
             {
                 bool first;
-                using (var guard = new Mutex(true, @"Local\GardnerEditionPlayer262", out first))
+                using (var guard = new Mutex(true, @"Local\GardnerEditionPlayer2100", out first))
                 {
                     if (!first) { MessageBox.Show("Gardner is already open.", "Gardner Edition"); return; }
                     var app = new Application();

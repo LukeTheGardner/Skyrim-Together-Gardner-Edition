@@ -106,7 +106,7 @@ void Player::SetCellComponent(const CellIdComponent& aCellComponent) noexcept
 {
     // Reliable cell changes and unreliable movement can cross. Returning to
     // the same room must not make the previous visit's position usable again.
-    if (m_cell.Cell != aCellComponent.Cell || m_cell.WorldSpaceId != aCellComponent.WorldSpaceId)
+    if (!m_cell.IsSameRoom(aCellComponent) || m_cell.WorldSpaceId != aCellComponent.WorldSpaceId)
         m_cellChangedAt = GameServer::Get()->GetTick();
     // A walk outdoors only shifts the land around the player.
     if (m_cell && !m_cell.IsInRange(aCellComponent, false))

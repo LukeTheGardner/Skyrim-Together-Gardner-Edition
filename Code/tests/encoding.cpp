@@ -577,12 +577,14 @@ TEST_CASE("Packets", "[encoding.packets]")
         sendMessage.Rotation.x = -1.87f;
         sendMessage.Rotation.y = 45.35f;
         sendMessage.Need = Gardner::Need::Story;
+        sendMessage.Errand = {4000000001u, true};
         sendMessage.Apart = true;
         sendMessage.Returned = true;
         sendMessage.Outlasts = Gardner::Outlasts::FallsToo;
         sendMessage.MadeFrom = GameId(0, 0x2BFC2);
         sendMessage.OldFight = true;
         sendMessage.Along = true;
+        sendMessage.HeldFor = 86400000001ull;
 
         Buffer::Writer writer(&buff);
         sendMessage.Serialize(writer);
@@ -595,7 +597,28 @@ TEST_CASE("Packets", "[encoding.packets]")
         recvMessage.DeserializeRaw(reader);
 
         REQUIRE(sendMessage == recvMessage);
-        REQUIRE((recvMessage.Need == Gardner::Need::Story && recvMessage.Apart && recvMessage.Returned && recvMessage.Outlasts == Gardner::Outlasts::FallsToo && recvMessage.OldFight && recvMessage.Along));
+        REQUIRE((recvMessage.Need == Gardner::Need::Story && recvMessage.Errand == Gardner::Errand{4000000001u, true} && recvMessage.Apart && recvMessage.Returned && recvMessage.Outlasts == Gardner::Outlasts::FallsToo && recvMessage.OldFight && recvMessage.Along && recvMessage.HeldFor == 86400000001ull));
+    }
+
+    SECTION("EnterInteriorCellRequest")
+    {
+        for (const auto& [own, host] : {std::pair<bool, uint32_t>{false, 0}, {true, 0}, {false, 7}, {true, 0xFFFFFFFF}})
+        {
+            Buffer buff(100);
+            EnterInteriorCellRequest sendMessage, recvMessage;
+            sendMessage.CellId = GameId(3, 0x165A8);
+            sendMessage.Own = own;
+            sendMessage.Host = host;
+            sendMessage.Stays = !own;
+            Buffer::Writer writer(&buff);
+            sendMessage.Serialize(writer);
+            Buffer::Reader reader(&buff);
+            uint64_t trash;
+            reader.ReadBits(trash, 8); // pop opcode
+            recvMessage.DeserializeRaw(reader);
+            REQUIRE(sendMessage == recvMessage);
+            REQUIRE((recvMessage.Own == own && recvMessage.Host == host && recvMessage.Stays == !own && recvMessage.CellId == GameId(3, 0x165A8)));
+        }
     }
 
     GIVEN("An NPC that changes hands")
@@ -629,6 +652,8 @@ TEST_CASE("Packets", "[encoding.packets]")
         RequestNpcNeeds sendMessage;
         sendMessage.Needs[7] = Gardner::Need::Grudge;
         sendMessage.Needs[70000] = Gardner::Need::Story;
+        sendMessage.Errands[70000] = {815, false};
+        sendMessage.Errands[7] = {4000000001u, true};
         sendMessage.Needs[9] = static_cast<Gardner::Need>(6); // from a broken game
         sendMessage.Attacks[70000] = 7;
         sendMessage.Attacks[11] = 80000;
@@ -687,6 +712,7 @@ TEST_CASE("Packets", "[encoding.packets]")
         arrival.WorldSpaceId = GameId(0, 0x3C);
         arrival.MadeFrom = GameId(0, 0x2BFC2);
         arrival.Beside = true;
+        arrival.IsDragon = true;
         Buffer large(1 << 16);
         Buffer::Writer largeWriter(&large);
         arrival.Serialize(largeWriter);
@@ -707,6 +733,9 @@ TEST_CASE("Packets", "[encoding.packets]")
         REQUIRE_FALSE(static_cast<const CharacterSpawnRequest&>(*pArrival) == arrival);
         arrival.MadeFrom = GameId(0, 0x2BFC2);
         REQUIRE(static_cast<const CharacterSpawnRequest&>(*pArrival) == arrival);
+        arrival.IsDragon = false;
+        REQUIRE_FALSE(static_cast<const CharacterSpawnRequest&>(*pArrival) == arrival);
+        arrival.IsDragon = true;
         arrival.Beside = !arrival.Beside;
         REQUIRE_FALSE(static_cast<const CharacterSpawnRequest&>(*pArrival) == arrival);
 
@@ -806,6 +835,24 @@ TEST_CASE("Packets", "[encoding.packets]")
         request.Step.Quest = {};
         REQUIRE_FALSE(request.Step.Valid());
         REQUIRE(carried(RequestEarlierSteps{}, ClientMessageFactory{}) == RequestEarlierSteps{});
+
+        RequestOwnWords alone;
+        REQUIRE_FALSE(alone.Talk.Valid());
+        alone.Talk.Quest = GameId(0, 0x32926);
+        REQUIRE_FALSE(alone.Talk.Valid());
+        alone.Talk.Speaker = GameId(3, 0x13485);
+        alone.Talk.Before = 5;
+        alone.Talk.Stage = 65000;
+        REQUIRE((carried(alone, ClientMessageFactory{}) == alone && alone.Talk.Valid() && alone != RequestOwnWords{}));
+        alone.Talk.Said = "I'd like to rent the attic room.";
+        NotifyOwnWords told;
+        told.PlayerId = 70001;
+        told.Talk = alone.Talk;
+        REQUIRE((carried(told, ServerMessageFactory{}) == told && carried(told, ServerMessageFactory{}).Talk == alone.Talk && told != NotifyOwnWords{}));
+        alone.Talk.Said = std::string(Gardner::OwnTalk::kMost, 'x').c_str();
+        REQUIRE(carried(alone, ClientMessageFactory{}).Talk.Valid());
+        alone.Talk.Said = std::string(Gardner::OwnTalk::kMost + 1, 'x').c_str();
+        REQUIRE_FALSE(carried(alone, ClientMessageFactory{}).Talk.Valid());
     }
 
     GIVEN("What a party does to its bosses")
@@ -835,6 +882,63 @@ TEST_CASE("Packets", "[encoding.packets]")
         rests.Rest = fallen.Rest;
         REQUIRE(carried(rests, ServerMessageFactory{}) == rests);
         REQUIRE_FALSE(carried(fallen, ClientMessageFactory{}) == RequestBodyRest{});
+    }
+
+    GIVEN("The books on a friend's shelves")
+    {
+        const auto carried = [](const auto& acMessage, const auto& acFactory)
+        {
+            Buffer buff(1 << 17);
+            Buffer::Writer writer(&buff);
+            acMessage.Serialize(writer);
+            Buffer::Reader reader(&buff);
+            const auto pMessage = acFactory.Extract(reader);
+            REQUIRE((pMessage && pMessage->GetOpcode() == acMessage.GetOpcode()));
+            return static_cast<const std::remove_cvref_t<decltype(acMessage)>&>(*pMessage);
+        };
+        using News = Gardner::ShelfNews;
+        RequestShelves question;
+        question.News.Player = 70001;
+        question.News.Asks = true;
+        REQUIRE((carried(question, ClientMessageFactory{}) == question && question.News.Valid()));
+        // Nobody who asks tells anything, and nobody asks nobody.
+        question.News.Homes = {{GameId(0, 0x165A8), {}}};
+        REQUIRE_FALSE(carried(question, ClientMessageFactory{}).News.Valid());
+        REQUIRE_FALSE(RequestShelves{}.News.Valid());
+
+        RequestShelves request;
+        request.News.Player = 3;
+        request.News.Homes = {{GameId(0, 0x165A8), {{{GameId(0, 0x1ACE5), 1}, {GameId(7, 0x801), 999}}, {}}}, {GameId(4, 0x17EBE), {}}};
+        const auto heard = carried(request, ClientMessageFactory{});
+        REQUIRE((heard == request && heard.News.Valid() && heard.News.Homes[0].Shelves[0][1] == News::Books{GameId(7, 0x801), 999}));
+        NotifyShelves notify;
+        notify.News = request.News;
+        REQUIRE((carried(notify, ServerMessageFactory{}) == notify && !(notify == NotifyShelves{})));
+        // A player who has not been at home yet has nothing to tell, and that is an answer as well.
+        notify.News.Homes.clear();
+        REQUIRE((carried(notify, ServerMessageFactory{}) == notify && notify.News.Valid()));
+
+        request.News.Homes[0].Shelves[0] = {{GameId(0, 0x1ACE5), 0}, {GameId(0, 0x1ACE6), 0xFFFFFFFF}};
+        const auto odd = carried(request, ClientMessageFactory{});
+        REQUIRE((odd.News.Valid() && odd.News.Homes[0].Shelves[0][0].Count == 1 && odd.News.Homes[0].Shelves[0][1].Count == News::kMostCopies));
+        request.News.Homes[0].Shelves[0] = {{GameId{}, 1}};
+        REQUIRE_FALSE(carried(request, ClientMessageFactory{}).News.Valid());
+
+        // The largest message that counts, and one too many of each list
+        const auto sized = [&](const size_t aHomes, const size_t aShelves, const size_t aBooks)
+        {
+            const News::Shelf shelf(aBooks, News::Books{GameId(0, 0x1ACE5), 2});
+            const News::Home home{GameId(0, 0x165A8), {aShelves, shelf}};
+            RequestShelves large;
+            large.News.Player = 3;
+            large.News.Homes.assign(aHomes, home);
+            const auto read = carried(large, ClientMessageFactory{});
+            REQUIRE(read.News.Valid() == large.News.Valid());
+            REQUIRE((read == large || (!read.News.Valid() && read.News.Homes.empty())));
+            return read.News.Valid();
+        };
+        REQUIRE(sized(News::kMostHomes, News::kMostShelves, News::kMostBooks));
+        REQUIRE_FALSE((sized(News::kMostHomes + 1, 1, 1) || sized(1, News::kMostShelves + 1, 1) || sized(1, 1, News::kMostBooks + 1)));
     }
 
     GIVEN("ClientReferencesMoveRequest")

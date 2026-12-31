@@ -102,6 +102,13 @@ declare namespace SkyrimTogetherTypes {
     steps: boolean,
     anywhere: boolean,
   ) => void;
+
+  /** Homes with their name and shelves, and on each shelf the title and number of its books */
+  type ShowShelvesCallback = (
+    playerId: number,
+    homes: [string, [string, number][][]][],
+    missing: number,
+  ) => void;
 }
 
 /** Global Skyrim: Together object. */
@@ -236,6 +243,12 @@ interface SkyrimTogether {
   on(
     event: 'partyOptions',
     callback: SkyrimTogetherTypes.PartyOptionsCallback,
+  ): void;
+
+  /** Add listener to when a friend tells which books they have at home. */
+  on(
+    event: 'showShelves',
+    callback: SkyrimTogetherTypes.ShowShelvesCallback,
   ): void;
 
   /** Remove listener from when the application is first initialized. */
@@ -378,6 +391,11 @@ interface SkyrimTogether {
     callback?: SkyrimTogetherTypes.PartyOptionsCallback,
   ): void;
 
+  off(
+    event: 'showShelves',
+    callback?: SkyrimTogetherTypes.ShowShelvesCallback,
+  ): void;
+
   /**
    * Connect to server at given address and port.
    *
@@ -418,6 +436,13 @@ interface SkyrimTogether {
    * @param playerId Id of the player to which the requester should be teleported to
    */
   teleportToPlayer(playerId: number): void;
+
+  /**
+   * Ask a party member for the books on their shelves at home.
+   *
+   * @param playerId Id of the party member
+   */
+  requestShelves(playerId: number): void;
 
   /**
    * Reconnect the client.

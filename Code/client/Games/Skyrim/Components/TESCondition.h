@@ -4,8 +4,10 @@ struct TESConditionItem
 {
     enum Function : uint16_t
     {
+        kGetDistance = 1,
         kGetStage = 58,
         kGetStageDone = 59,
+        kGetOpenState = 157,
     };
 
     enum class OpCode : uint8_t

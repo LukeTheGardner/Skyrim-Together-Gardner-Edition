@@ -3,6 +3,7 @@
 #include <Services/DiscoveryService.h>
 #include <Services/InventoryService.h>
 #include <Services/PartyDropService.h>
+#include <Services/HomeService.h>
 #include <Services/PapyrusService.h>
 #include <Services/PlaytestService.h>
 #include <Services/QuestService.h>
@@ -380,6 +381,7 @@ void PlayerService::OnCellChangeEvent(const CellChangeEvent& acEvent) const noex
 {
     if (acEvent.WorldSpaceId)
     {
+        m_world.ctx().at<HomeService>().Leave();
         EnterExteriorCellRequest message;
         message.CellId = acEvent.CellId;
         message.WorldSpaceId = acEvent.WorldSpaceId;
@@ -391,6 +393,7 @@ void PlayerService::OnCellChangeEvent(const CellChangeEvent& acEvent) const noex
     {
         EnterInteriorCellRequest message;
         message.CellId = acEvent.CellId;
+        m_world.ctx().at<HomeService>().Describe(m_world.GetModSystem().GetGameId(acEvent.CellId), message);
 
         m_transport.Send(message);
     }

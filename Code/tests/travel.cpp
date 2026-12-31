@@ -1,3 +1,4 @@
+#include <Gardner/GeneratedGates.h>
 #include <Gardner/GeneratedPlaces.h>
 #include <catch2/catch.hpp>
 #include <limits>
@@ -22,6 +23,7 @@ struct Save
         {
         case Story::Fact::Done: return it != Done.end() && it->second.contains(acCheck.Stage);
         case Story::Fact::Running: return Running.contains(acCheck.About);
+        case Story::Fact::Stage: return it != Done.end() && !it->second.empty() ? *it->second.rbegin() : 0;
         case Story::Fact::Filled: return acCheck.Stage == 0 && Filled.contains(acCheck.About);
         default: break;
         }
@@ -120,7 +122,7 @@ TEST_CASE("The inner rooms of a place open when the player's own quest has come 
                 {"Irkngthand04", kMercersCave, kBlindsighted, {10, 20, 30, 33}, 35},
                 {"SnowVeilSanctum01", 0x15208, 0x21551, {10, 20, 30}, 35},
                 {"SnowVeilSanctum02", 0x25E24, 0x21551, {10, 20, 30, 35, 40, 45}, 50},
-                {"Saarthal01", 0x15220, 0x1F252, {0, 10}, 20},
+                {"Saarthal01", 0x15220, 0x1F252, {0, 10, 20, 30, 40}, 50},
                 {"Saarthal02", 0x1AEC3, 0x1F252, {0, 10, 20, 30, 40}, 50},
                 {"TwilightSepulcher01", 0x5B91B, 0x21555, {}, 10},
                 {"TwilightSepulcher02", 0x2E521, 0x21555, {10, 20}, 30},
@@ -236,7 +238,9 @@ TEST_CASE("Nobody lands beside Red Eagle before their own sword is in the stone"
 TEST_CASE("A place that a failed quest locks again is closed again", "[gardner.travel]")
 {
     // The abandoned house in Markarth has no way out without The House of Horrors.
-    Save mine{{{kHouseOfHorrors, {0, 3, 10}}}};
+    Save mine{{{kHouseOfHorrors, {0, 3, 10, 15, 60}}}};
+    REQUIRE_FALSE(Visit(mine, kAbandonedHouse)); // The cellar is shut from above.
+    mine.Done[kHouseOfHorrors].insert(70);
     REQUIRE(Visit(mine, kAbandonedHouse));
     mine.Done[kHouseOfHorrors].insert(500);
     REQUIRE_FALSE(Visit(mine, kAbandonedHouse));
@@ -262,6 +266,34 @@ TEST_CASE("Any of several ways into a place is enough", "[gardner.travel]")
     REQUIRE_FALSE(Visit({{{kWithFriendsLikeThese, {10, 40}}}}, kSanctuary));
     REQUIRE(Visit({{{kWithFriendsLikeThese, {10, 40, 50}}}}, kSanctuary));
     REQUIRE(Visit({{{kDestroyTheBrotherhood, {35}}}}, kSanctuary));
+}
+
+TEST_CASE("Nobody lands behind the fire in the Sanctuary", "[gardner.travel]")
+{
+    constexpr uint32_t kDeathIncarnate = 0x3CEDA;
+    for (const auto& member : {std::pair<uint32_t, std::set<uint16_t>>{kWithFriendsLikeThese, {10, 40, 50}}, {kDestroyTheBrotherhood, {35}}})
+    {
+        const auto visit = [&](std::set<uint16_t> done) { return Visit({{member, {kDeathIncarnate, std::move(done)}}}, kSanctuary); };
+        REQUIRE(visit({}));
+        REQUIRE_FALSE(visit({1}));
+        REQUIRE_FALSE(visit({1, 5, 7, 10}));
+        REQUIRE(visit({1, 15}));
+        REQUIRE(visit({1, 15, 30, 60, 200}));
+        REQUIRE(visit({1, 200}));
+    }
+    // Whoever has never been let in stays outside.
+    REQUIRE_FALSE(Visit({}, kSanctuary));
+}
+
+TEST_CASE("The hall between the doors of Kilkreath is only for those who have opened it", "[gardner.travel]")
+{
+    constexpr uint32_t kBreakOfDawn = 0x4E4E1;
+    for (const auto& [room, opens] : {std::pair<uint32_t, uint16_t>{0x15255, 200}, {0x4624F, 200}, {0x27D1C, 400}})
+    {
+        REQUIRE_FALSE(Visit({{{kBreakOfDawn, {10, 100}}}}, room));
+        REQUIRE(Visit({{{kBreakOfDawn, {10, 100, 200, 300}}}}, room) == (opens == 200));
+        REQUIRE(Visit({{{kBreakOfDawn, {10, 100, 200, 300, 400}}}}, room));
+    }
 }
 
 TEST_CASE("A player's own story keeps them where it needs them", "[gardner.travel]")
@@ -480,4 +512,163 @@ TEST_CASE("A slow loading screen is no failed journey", "[gardner.travel]")
     while (travel.Poll(now += 500ms, Stand::Elsewhere, kSession) == Result::Waiting)
         REQUIRE(now < up + 11s);
     REQUIRE((now >= up + 10s && travel.TakeFare() == 0));
+}
+
+namespace
+{
+// A save that has one box right in front of it: as if every check of that row held, with everything before that done as well
+struct Before
+{
+    const Gate& Row;
+    int32_t operator()(const Story::Check& acCheck) const
+    {
+        if (acCheck.About != Row.Quest)
+            return 0;
+        const auto checks = std::span(Gates::Checks).subspan(Row.First, Row.Count);
+        for (const auto& check : checks)
+            if (check.Asks == acCheck.Asks && check.Stage == acCheck.Stage)
+                return check.Is == Story::Relation::Below ? check.Value - 1 : check.Value;
+        return acCheck.Asks == Story::Fact::Done && std::any_of(checks.begin(), checks.end(), [&](const auto& acOther)
+        { return acOther.Value && acCheck.Stage <= (acOther.Asks == Story::Fact::Stage ? acOther.Value : acOther.Stage); });
+    }
+};
+
+const Gate* Find(uint32_t aCell, const Gate::Point& acAt, const auto& acSave)
+{
+    return GateBefore(Gates::Boxes, Gates::Checks, Gates::Rooms, aCell, acAt, acSave, [](const Gate&) { return true; });
+}
+}
+
+TEST_CASE("Every box behind an entrance waits for its own quest only", "[gardner.travel]")
+{
+    const Gate* pLast = nullptr;
+    for (const Gate& gate : Gates::Boxes)
+    {
+        INFO(std::hex << gate.Quest << " at " << std::dec << gate.Stage);
+        REQUIRE((gate.Count && size_t(gate.First) + gate.Count <= std::size(Gates::Checks) && size_t(gate.Behind) + gate.Behinds <= std::size(Gates::Rooms)));
+        REQUIRE((gate.Low.X <= gate.High.X && gate.Low.Y <= gate.High.Y && gate.Low.Z <= gate.High.Z));
+        REQUIRE((!pLast || pLast->Quest < gate.Quest || (pLast->Quest == gate.Quest && pLast->Stage < gate.Stage)));
+        pLast = &gate;
+        const auto checks = std::span(Gates::Checks).subspan(gate.First, gate.Count);
+        REQUIRE(std::any_of(checks.begin(), checks.end(), [&](const auto& acCheck) { return acCheck.Asks == Story::Fact::Done && acCheck.Stage == gate.Stage && !acCheck.Value; }));
+        // The quest runs, or it is one that begins with this very box.
+        const bool begins = checks[0].Asks != Story::Fact::Running;
+        REQUIRE((checks[0].About == gate.Quest && (begins ? gate.HasDoor : checks[0].Value == 1)));
+        // Whoever comes in through the door stands in front of it. Behind it, the way in is what this player has left out.
+        REQUIRE((!gate.HasDoor || !gate.Leads(Gates::Rooms, gate.Room, gate.Door)));
+        const Gate::Point inside{gate.High.X + (gate.Far ? 0.f : 5000.f), gate.High.Y, gate.High.Z}, outside{gate.High.X + (gate.Far ? 5000.f : 0.f), gate.High.Y, gate.High.Z};
+        REQUIRE(!gate.Leads(Gates::Rooms, gate.Room, outside));
+        REQUIRE((gate.IsAtDoor(gate.Room, gate.Door) == gate.HasDoor && !gate.IsAtDoor(0x1605E, gate.Door)));
+        REQUIRE(Find(gate.Room, inside, Before{gate}) == &gate);
+        REQUIRE((Find(gate.Room, inside, [](const auto&) { return 0; }) == &gate) == begins); // a player without the quest
+        for (const uint32_t room : std::span(Gates::Rooms).subspan(gate.Behind, gate.Behinds))
+        {
+            REQUIRE(room != gate.Room);
+            const auto* pFound = Find(room, {}, Before{gate});
+            REQUIRE((pFound == &gate || (pFound && pFound->Room == room))); // The next hall can have a box of its own.
+        }
+        REQUIRE(!Find(0x1605E, inside, Before{gate}));
+        // A place that stays closed for as long as the box waits has no use for a door to arrive at.
+        const auto opened = [&](const Story::Check& acCheck) { return acCheck.Asks == Story::Fact::Done && (acCheck.About != gate.Quest || acCheck.Stage < gate.Stage); };
+        REQUIRE((!gate.HasDoor || Opened(Places::Closed, Places::Checks, gate.Room, 0, opened)));
+    }
+}
+
+TEST_CASE("The hall of the Greybeards", "[gardner.travel]")
+{
+    constexpr uint32_t kWay = 0x242BA;
+    const auto* pHall = std::find_if(std::begin(Gates::Boxes), std::end(Gates::Boxes), [](const Gate& acGate) { return acGate.Quest == kWay && acGate.Stage == 20; });
+    REQUIRE((pHall != std::end(Gates::Boxes) && pHall->HasDoor));
+    Save late{{{kWay, {5, 8}}}, {kWay}, {}};
+    REQUIRE(Find(pHall->Room, {1000.f, 0.f, -900.f}, late) == pHall);
+    REQUIRE(Find(0x96CC, {5000.f, 5000.f, 5000.f}, late) == pHall); // the courtyard behind it
+    REQUIRE(!Find(pHall->Room, pHall->Door, late));
+    late.Done[kWay].insert(20);
+    REQUIRE(!Find(pHall->Room, {1000.f, 0.f, -900.f}, late));
+    // Whoever has not been told to come has nothing to begin there.
+    REQUIRE(!Find(pHall->Room, {1000.f, 0.f, -900.f}, Save{{{kWay, {}}}, {kWay}, {}}));
+}
+
+TEST_CASE("Spots where a friend really stands", "[gardner.travel]")
+{
+    struct Spot { uint32_t Quest, Room; Gate::Point At; std::set<uint16_t> Done; uint16_t Missed; };
+    constexpr uint32_t kWay = 0x242BA, kCrown = 0x2D75C, kSky = 0x2002853, kGlory = 0x1CEF6, kTomb = 0x4019B4A;
+    const Spot cSpots[] = {
+        {kWay, 0x152AA, {10729.f, 3113.f, -980.f}, {160}, 180},      // the place of the horn
+        {kWay, 0x152AA, {9356.f, 4794.f, -704.f}, {160}, 180},       // the back door beside it
+        {kWay, 0x152AA, {-1829.f, 167.f, 1024.f}, {160}, 0},         // the way in
+        {kCrown, 0x2954C, {-2.f, -167.f, -447.f}, {61, 102, 162}, 171}, // the throne
+        {kCrown, 0x2954C, {365.f, 892.f, -500.f}, {61, 102, 162}, 171}, // the book
+        {kCrown, 0x2954C, {1386.f, 2272.f, -256.f}, {61, 102, 162}, 0},
+        {kCrown, 0x2954C, {-2.f, -167.f, -447.f}, {61}, 102},        // The hall before comes first, although this one has a box as well.
+        {kCrown, 0x2954C, {-2.f, -167.f, -447.f}, {}, 61},
+        {kCrown, 0x2954C, {-2.f, -167.f, -447.f}, {61, 102, 162, 172}, 0}, // The crown is taken.
+        {kCrown, 0x2954D, {0.f, 0.f, -500.f}, {61, 102}, 0},         // Nobody waits at the end of the first hall any more.
+        {kCrown, 0x152A1, {-3000.f, 7000.f, -900.f}, {61}, 100},
+        {0x3E897, 0x15261, {-4760.f, 1613.f, -1089.f}, {20}, 40},    // Vals Veran
+        {0x1F258, 0x1380E, {-153.f, -2330.f, -48.f}, {10}, 30},      // Ancano
+        {0x30B36, 0x42BEC, {1061.f, 608.f, -368.f}, {11}, 70},       // Fjola
+        {0x7EDE5, 0x152C1, {2400.f, -6700.f, -860.f}, {}, 5},
+        {0x7EDE5, 0x152C1, {2400.f, -6700.f, -860.f}, {254, 255}, 0}, // The dungeon is over.
+        {kSky, 0x2004346, {4893.f, 1466.f, -2759.f}, {10}, 30},      // Gelebor
+        {kSky, 0x2004346, {950.f, 2183.f, 237.f}, {10}, 0},
+        {kGlory, 0x15254, {883.f, -1622.f, -1664.f}, {40}, 50},      // the flame
+        {kGlory, 0x15254, {-2100.f, 2.f, 0.f}, {40}, 0},
+        {kTomb, 0x40142EF, {9277.f, -7000.f, 0.f}, {332}, 333},
+        {kTomb, 0x40142EF, {9277.f, -7000.f, 0.f}, {332, 333}, 335},
+    };
+    for (const auto& spot : cSpots)
+    {
+        INFO(std::hex << spot.Quest << " in " << spot.Room << std::dec << " wants " << spot.Missed);
+        auto done = spot.Done;
+        if (spot.Quest == kCrown)
+            done.insert(30);
+        const auto* pGate = Find(spot.Room, spot.At, Save{{{spot.Quest, done}}, {spot.Quest}, {}});
+        REQUIRE((pGate ? pGate->Stage : 0) == spot.Missed);
+    }
+}
+
+TEST_CASE("The last fight of the vampires begins after everybody has come together", "[gardner.travel]")
+{
+    constexpr uint32_t kLast = 0x2007C25, kHome = 0x2002F65, kChamber = 0x2019DFE;
+    const auto opened = [&](std::set<uint16_t> aDone, bool aVampire)
+    { return Opened(Places::Closed, Places::Checks, kChamber, 0, Save{{{kLast, std::move(aDone)}, {kHome, aVampire ? std::set<uint16_t>{180} : std::set<uint16_t>{}}}, {kLast}, {}}); };
+    REQUIRE((!opened({}, false) && !opened({}, true) && !opened({10}, false) && !opened({10}, true)));
+    REQUIRE((!opened({10, 20}, false) && !opened({10, 20, 30}, false) && opened({10, 20, 30, 40}, false)));
+    REQUIRE((opened({10, 20}, true) && opened({10, 50, 60, 200}, false)));
+}
+
+TEST_CASE("The box of the friend's own room comes first", "[gardner.travel]")
+{
+    constexpr Gate cBoxes[] = {{1, 10, 0x10, 0, 1, 0, 1, true, {}, false, {}, {}}, {2, 20, 0x11, 0, 1, 1, 0, true, {}, false, {}, {}}, {3, 30, 0x11, 0, 1, 1, 0, true, {}, false, {}, {}}};
+    constexpr Story::Check cChecks[] = {{9, 1, 1, Story::Fact::Done, Story::Relation::Equal, false}};
+    constexpr uint32_t cRooms[] = {0x11};
+    const auto find = [&](uint32_t aNot) { return GateBefore(cBoxes, cChecks, cRooms, 0x11, {900.f, 0.f, 0.f}, [](const auto&) { return 1; }, [&](const Gate& acGate) { return acGate.Quest != aNot; }); };
+    REQUIRE(find(0) == &cBoxes[1]);
+    REQUIRE(find(2) == &cBoxes[2]);
+    REQUIRE(GateBefore(cBoxes, cChecks, cRooms, 0x11, {900.f, 0.f, 0.f}, [](const auto&) { return 1; }, [](const Gate& acGate) { return acGate.Quest == 1; }) == &cBoxes[0]);
+}
+
+TEST_CASE("Nobody is sent to the same door over and over", "[gardner.travel]")
+{
+    const Gate& first = Gates::Boxes[0];
+    const auto now = kStart;
+    RecentGates recent;
+    REQUIRE(!recent.Has(first, now));
+    recent.Note(first, now);
+    REQUIRE((recent.Has(first, now) && recent.Has(first, now + 599s) && !recent.Has(first, now + 600s) && !recent.Has(Gates::Boxes[1], now)));
+    for (size_t i = 1; i != 7; ++i)
+        recent.Note(Gates::Boxes[i], now);
+    REQUIRE((!recent.Has(first, now) && recent.Has(Gates::Boxes[1], now) && recent.Has(Gates::Boxes[6], now))); // It keeps the last six.
+    Entries entries;
+    REQUIRE((!entries.GoesOn("", 0) && !entries.GoesOn("PlayerA", first.Room)));
+    entries.Arrive(first, "PlayerA", now);
+    REQUIRE((entries.GoesOn("PlayerA", first.Room) && !entries.GoesOn("PlayerB", first.Room) && !entries.GoesOn("", first.Room) && !entries.GoesOn("PlayerA", 0x1605E)));
+    entries.Walk(first.Room);
+    REQUIRE(entries.GoesOn("PlayerA", first.Room));
+    entries.Walk(0x1605E);
+    REQUIRE((!entries.GoesOn("PlayerA", first.Room) && entries.Doors.Has(first, now)));
+    entries.Arrive(first, "PlayerA", now);
+    entries.End();
+    REQUIRE((!entries.GoesOn("PlayerA", first.Room) && entries.Doors.Has(first, now)));
 }

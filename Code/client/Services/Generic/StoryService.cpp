@@ -2,6 +2,7 @@
 
 #include <Services/StoryService.h>
 #include <Services/CharacterService.h>
+#include <Services/OverlayService.h>
 #include <Services/PapyrusService.h>
 #include <Services/TransportService.h>
 #include <Systems/LeveledNpcSystem.h>
@@ -20,6 +21,8 @@
 #include <Gardner/Combat.h>
 #include <Gardner/Encounter.h>
 #include <Gardner/GeneratedDeaths.h>
+#include <Gardner/GeneratedGates.h>
+#include <Gardner/GeneratedPeople.h>
 #include <Gardner/GeneratedStory.h>
 #include <Gardner/GeneratedWanted.h>
 #include <Gardner/Homes.h>
@@ -28,6 +31,7 @@
 #include <Gardner/RetiredEncounters.h>
 #include <Games/References.h>
 #include <Forms/TESFaction.h>
+#include <Forms/TESObjectCELL.h>
 #include <Forms/TESGlobal.h>
 #include <Forms/TESNPC.h>
 #include <Forms/TESQuest.h>
@@ -57,7 +61,7 @@ Gardner::Bond ReadBond(World& aWorld, const entt::entity aEntity, Actor* apActor
     // Somebody whom a quest of this save has made stays its own while a partner's game runs them.
     bond.Copied = apActor->GetExtension()->IsReplica() && aWorld.all_of<RemoteComponent>(aEntity);
     bond.Essential = apActor->IsEssential() || (pBase && pBase->actorData.IsEssential());
-    bond.Named = pBase && pBase->actorData.IsUnique();
+    bond.Named = pBase && (pBase->actorData.IsUnique() || std::binary_search(std::begin(Gardner::Stuck::Tables::Known), std::end(Gardner::Stuck::Tables::Known), apActor->formID));
     bond.Cast = apActor->extraData.Contains(ExtraDataType::AliasInstanceArray) || apActor->extraData.HasQuestObjectAlias();
     // The giants of a camp leave a player alone until somebody comes too close. The only role that these ones ever get is the one
     // of a bounty's or a hunt's target.
@@ -76,6 +80,20 @@ Gardner::Bond ReadBond(World& aWorld, const entt::entity aEntity, Actor* apActor
     bond.Wanted = !bond.Company && (decided || Gardner::IsWanted(Gardner::Deaths::Wanted, apActor->formID, answer));
     bond.Choice = !decided && std::binary_search(std::begin(Gardner::Deaths::Choices), std::end(Gardner::Deaths::Choices), apActor->formID);
     return bond;
+}
+
+// Every quest that asks this player for the death of somebody, or of anybody (0)
+template <class Use> void EachOrder(const uint32_t aWho, Use&& aUse) noexcept
+{
+    using namespace Gardner::Deaths;
+    for (const auto& row : Wanted)
+        if (!aWho || row.Who == aWho)
+            aUse(row.Quest);
+    for (const auto& row : Decided)
+        if (!aWho || row.Who == aWho)
+            for (const auto& check : std::span(Decisions).subspan(row.First, row.Count))
+                if (check.Asks == Gardner::Story::Fact::Done)
+                    aUse(check.About);
 }
 
 bool Says(World& aWorld, const char* apQuestion, const TESQuest* apQuest) noexcept
@@ -222,7 +240,9 @@ void StoryService::FallNow(const entt::entity aEntity, Actor* apActor, const uin
 {
     auto* pKiller = Killer(aEntity, apActor, aStriker);
     Disown(aEntity, apActor, aStriker);
-    spdlog::info("Actor {:X} has fallen to the party before and falls here as well, killer {:X}", apActor->formID, aStriker);
+    // A dragon that is hostile in the air falls from there. Nobody has seen yet how often that happens.
+    spdlog::info("Actor {:X} has fallen to the party before and falls here as well, killer {:X}, flight {}, at {} {} {}", apActor->formID, aStriker, apActor->actorState.flags1 >> 18 & 7,
+                 apActor->position.x, apActor->position.y, apActor->position.z);
     apActor->Kill(pKiller);
     Tell(apActor, "has already fallen to your party.");
 }
@@ -389,25 +409,81 @@ void StoryService::FindSent(const uint64_t aNow) noexcept
 
     using namespace Gardner::Story;
     const auto answer = [this](const Check& acCheck) { return Answer(acCheck); };
+    // Somebody whom two roles hold follows both plans.
+    const auto send = [this](const uint32_t aFormId, const uint32_t aTask)
+    {
+        if (!m_sent.try_emplace(aFormId, Gardner::Errand{aTask}).second)
+            m_sent[aFormId].Join(aTask);
+    };
     TESQuest* pQuest = nullptr;
-    uint32_t last{};
+    uint32_t last{}, role{};
     for (const Hold& hold : Tables::Holds)
     {
         if (hold.Quest != last)
         {
             last = hold.Quest;
+            role = UINT32_MAX;
             pQuest = Cast<TESQuest>(TESForm::GetById(last));
             if (pQuest && !Says(m_world, "IsRunning", pQuest))
                 pQuest = nullptr;
         }
-        if (!pQuest || !Holds(std::span{Tables::Checks}.subspan(hold.First, hold.Count), answer))
+        // Several packages of a role can hold at once.
+        if (!pQuest || hold.Alias == role || !Holds(std::span{Tables::Checks}.subspan(hold.First, hold.Count), answer))
             continue;
+        role = hold.Alias;
         if (const auto* pReference = pQuest->GetAliasedRef(hold.Alias))
-            m_sent.insert(pReference->formID);
+            send(pReference->formID, TaskOf(pQuest, hold.Alias));
+    }
+    // Another quest can have plans with the same person, about which no check says anything.
+    for (const Aside& aside : Tables::Asides)
+    {
+        auto* pOther = Cast<TESQuest>(TESForm::GetById(aside.Quest));
+        const auto* pReference = pOther ? pOther->GetAliasedRef(aside.Alias) : nullptr;
+        if (pReference && m_sent.contains(pReference->formID) && Says(m_world, "IsRunning", pOther))
+            m_sent[pReference->formID].Join(Gardner::Errand::Number(static_cast<uint32_t>(std::size(Tables::Tasks) + (&aside - std::begin(Tables::Asides))), false));
     }
     for (const Greeting& greeting : Tables::Greetings)
         if (TESForm::GetById(greeting.Reference) && Holds(std::span{Tables::Checks}.subspan(greeting.First, greeting.Count), answer))
-            m_sent.insert(greeting.Reference);
+            send(greeting.Reference, Gardner::Errand::kNoTask);
+}
+
+// What a quest wants of whoever has this role at the moment, as a number that is the same in every game. The end of a walk makes it
+// another one. The table is the same for everybody, because players with different builds never meet.
+uint32_t StoryService::TaskOf(TESQuest* apQuest, const uint16_t aRole) const noexcept
+{
+    using namespace Gardner::Story;
+    const auto answer = [this](const Check& acCheck) { return Answer(acCheck); };
+    Gardner::Errand errand{};
+    bool first = true;
+    for (const Task& task : Of(Tables::Tasks, apQuest->formID))
+    {
+        if (task.Alias != aRole || !Holds(std::span{Tables::Checks}.subspan(task.First, task.Count), answer))
+            continue;
+        if (!task.Copy)
+            return Gardner::Errand::kNoTask;
+        const bool onTheWay = task.Step && !Answer({apQuest->formID, task.Step, 0, Fact::Done, Relation::Equal, false});
+        Gardner::Errand one{Gardner::Errand::Number(static_cast<uint32_t>(&task - std::begin(Tables::Tasks)), onTheWay)};
+        // Two saves can have chosen somebody else for them to follow, or another place. While nobody is chosen, nothing says it is the same.
+        for (const uint16_t other : task.Others)
+        {
+            if (!other)
+                continue;
+            const auto* pOther = apQuest->GetAliasedRef(other - 1);
+            GameId id{};
+            if (!pOther || pOther->IsTemporary() || pOther->formID == 0x14 || !m_world.GetModSystem().GetServerModId(pOther->formID, id))
+                return Gardner::Errand::kNoTask;
+            one.Join(Gardner::Errand::Number(id.ModId * 0x9E3779B1u ^ id.BaseId, false));
+        }
+        if (first)
+            errand = one;
+        else
+            errand.Join(one.Task);
+        first = false;
+        // At other times they do what comes next, so that counts as well.
+        if (!task.Skips)
+            break;
+    }
+    return errand.Task;
 }
 
 Gardner::Need StoryService::NeedOf(const entt::entity aEntity, Actor* apActor) noexcept
@@ -436,7 +512,8 @@ Gardner::Need StoryService::NeedOf(const entt::entity aEntity, Actor* apActor) n
                                           bond.Enemy, now);
     if (before && !form.SceneFight.Scene)
         bond = ReadBond(m_world, aEntity, apActor);
-    moment.Sent = m_sent.contains(apActor->formID);
+    const auto sent = m_sent.find(apActor->formID);
+    moment.Sent = sent != m_sent.end();
     moment.Struck = form.Strike.At && now >= form.Strike.At && now - form.Strike.At < Gardner::kStruckRecently;
     moment.Owed = !bond.Enemy && Gardner::WithinReach(apActor->position, pPlayer->position, 1500.f) && Says(m_world, "IsGuard", apActor) &&
                   Owed(m_world, apActor, false);
@@ -465,7 +542,14 @@ Gardner::Need StoryService::NeedOf(const entt::entity aEntity, Actor* apActor) n
     else if (!form.CalmAt)
         form.CalmAt = now;
     form.Friend |= form.CalmAt && now >= form.CalmAt + 5000;
-    const auto need = form.Want.See(wants, now);
+    // Nobody but a person is shared like that, and whoever travels with this player goes where they go.
+    const bool common = moment.Sent && !moment.Led && !bond.Company && !apActor->IsDragon() && !apActor->IsMount();
+    auto errand = common ? sent->second : Gardner::Errand{};
+    // A blow lands on the partner's one otherwise, and a guard who wants a fine from this player can't come over in the partner's game.
+    // The same goes for a step that has put them somewhere else, if the partner's quest doesn't do it too.
+    const auto* pMotion = pCopy ? m_world.try_get<InterpolationComponent>(aEntity) : nullptr;
+    errand.Own = moment.Busy || moment.Struck || moment.Owed || (pMotion && pMotion->SentAway.Alone);
+    const auto need = form.Want.See(wants, now, errand);
     apActor->GetExtension()->SetOfStory(bond.Named && need == Gardner::Need::Story);
     return need;
 }
@@ -478,21 +562,87 @@ bool CanBeRoused(Actor* apActor) noexcept
            !apActor->GetExtension()->IsRemote();
 }
 
-// The engine held this actor still while it was a copy. Their plan is from before that.
-void Rouse(World& aWorld, Actor* apActor, const bool aSitting = false) noexcept
+// The engine held this actor still while it was a copy. Their plan is from before that. Returns whether it is done. In a talk, a fight
+// or on a chair it has to wait.
+bool Rouse(World& aWorld, Actor* apActor, const bool aSitting = false) noexcept
 {
     const auto& papyrus = aWorld.ctx().at<PapyrusService>();
     const auto* pEvaluate = papyrus.Get("Actor", "EvaluatePackage");
     const auto* pSitting = papyrus.Get("Actor", "GetSitState");
-    if (pEvaluate && pSitting && !apActor->IsInCombat() && !MenuTopicManager::IsPlayerDialogueSpeaker(apActor) &&
-        (aSitting || PapyrusFunction<int32_t, Actor>(pSitting)(apActor) == 0))
-        PapyrusFunction<void, Actor>{pEvaluate}(apActor);
+    if (!pEvaluate || !pSitting)
+        return true;
+    if (apActor->IsInCombat() || MenuTopicManager::IsPlayerDialogueSpeaker(apActor) || (!aSitting && PapyrusFunction<int32_t, Actor>(pSitting)(apActor) != 0))
+        return false;
+    PapyrusFunction<void, Actor>{pEvaluate}(apActor);
+    return true;
 }
+}
+
+bool StoryService::LookAgain(Actor* apActor) const noexcept
+{
+    // In a scene they do what the scene says.
+    const auto* pScene = apActor ? apActor->GetCurrentScene() : nullptr;
+    return apActor && !(pScene && pScene->isPlaying) && !apActor->actorState.IsBleedingOut() && CanBeRoused(apActor) && Rouse(m_world, apActor);
+}
+
+bool StoryService::IsFoe(Actor* apActor) const noexcept
+{
+    return Says(m_world, "IsHostileToActor", apActor, static_cast<Actor*>(PlayerCharacter::Get()));
+}
+
+Gardner::Stuck::Word StoryService::TalkOf(const Actor* apActor, const uint32_t aQuest) const noexcept
+{
+    Gardner::Stuck::Word word{};
+    const TESQuest* pFirst = nullptr;
+    const TESQuest* pQuest = nullptr;
+    uint32_t last{};
+    for (const auto& talk : Gardner::Stuck::Tables::Talks)
+    {
+        if (talk.Quest != last)
+        {
+            last = talk.Quest;
+            pQuest = Cast<TESQuest>(TESForm::GetById(last));
+            if (pQuest && !Says(m_world, "IsRunning", pQuest))
+                pQuest = nullptr;
+        }
+        const auto checks = std::span(Gardner::Stuck::Tables::Checks).subspan(talk.First, talk.Count);
+        if (!pQuest || (pFirst && pQuest != pFirst && pQuest->priority <= pFirst->priority) ||
+            !Gardner::Story::Holds(checks, [&](const auto& acCheck) { return Answer(acCheck, apActor->formID); }))
+            continue;
+        if (std::exchange(pFirst, pQuest) != pQuest)
+            word = {last, true};
+        word.Refusal &= talk.Refusal;
+        if (!talk.Own && std::any_of(checks.begin(), checks.end(), [&](const auto& acCheck) { return Gardner::Stuck::Belongs(acCheck, aQuest); }))
+            word.Quest = aQuest;
+    }
+    return word;
+}
+
+uint32_t StoryService::PlanOf(const Actor* apActor) const noexcept
+{
+    using namespace Gardner::Story;
+    const TESQuest* pFirst = nullptr;
+    TESQuest* pQuest = nullptr;
+    uint32_t last{};
+    for (const Hold& hold : Tables::Holds)
+    {
+        if (hold.Quest != last)
+        {
+            last = hold.Quest;
+            pQuest = Cast<TESQuest>(TESForm::GetById(last));
+            if (pQuest && !Says(m_world, "IsRunning", pQuest))
+                pQuest = nullptr;
+        }
+        const auto* pReference = pQuest && (!pFirst || pQuest->priority > pFirst->priority) ? pQuest->GetAliasedRef(hold.Alias) : nullptr;
+        if (pReference && pReference->formID == apActor->formID && Holds(std::span{Tables::Checks}.subspan(hold.First, hold.Count), [this](const Check& acCheck) { return Answer(acCheck); }))
+            pFirst = pQuest;
+    }
+    return pFirst ? pFirst->formID : 0;
 }
 
 void StoryService::RouseLater(const uint32_t aFormId) noexcept
 {
-    m_released.push_back(aFormId);
+    m_released.push_back({aFormId, std::chrono::steady_clock::now()});
     m_rouseAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
 }
 
@@ -558,17 +708,91 @@ void StoryService::BeginTalk(const UpdateEvent&) noexcept
     }
 }
 
+// Takes note of when a job begins, also while nobody is connected
+void StoryService::WatchOrders() noexcept
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (now < m_nextOrders)
+        return;
+    const auto* pPlayer = PlayerCharacter::Get();
+    const auto* pUI = UI::Get();
+    if (!pPlayer || !pPlayer->parentCell || !pUI || pUI->GetMenuOpen(BSFixedString("Loading Menu")) || pUI->GetMenuOpen(BSFixedString("Main Menu")))
+        return;
+    m_nextOrders = now + std::chrono::milliseconds(500);
+    const uint64_t load = Gardner::g_boundary.Load();
+    const bool brought = std::exchange(m_ordersOf, load) != load;
+    EachOrder(0, [&](const uint32_t aQuest)
+    {
+        const auto it = m_orders.find(aQuest);
+        if (!Answer({aQuest, 0, 0, Gardner::Story::Fact::Stage, Gardner::Story::Relation::Equal, false}))
+            m_orders[aQuest] = {};
+        else if (it == m_orders.end() || !it->second.Taken)
+            m_orders[aQuest] = {true, it == m_orders.end() || brought ? std::nullopt : std::optional(now)};
+    });
+}
+
+uint64_t StoryService::HeldFor(const Actor* apActor) const noexcept
+{
+    const auto now = std::chrono::steady_clock::now();
+    uint64_t longest{};
+    bool unknown{};
+    EachOrder(apActor->formID, [&](const uint32_t aQuest)
+    {
+        const auto it = m_orders.find(aQuest);
+        if (it == m_orders.end() || (it->second.Taken && !it->second.Since))
+            unknown = true;
+        else
+            longest = std::max<uint64_t>(longest, it->second.Taken ? 1 + std::chrono::duration_cast<std::chrono::milliseconds>(now - *it->second.Since).count() : 1);
+    });
+    return unknown ? 0 : longest;
+}
+
+// A quest can send somebody to a hidden room whose door only another quest opens. Players who come to that quest out of order would never
+// get to them. This turns the lock in this player's own game and tells nobody.
+void StoryService::OpenShutIn() noexcept
+{
+    const auto now = std::chrono::steady_clock::now();
+    if (now < m_nextDoors)
+        return;
+    m_nextDoors = now + std::chrono::seconds(2);
+    const auto* pPlayer = PlayerCharacter::Get();
+    if (!pPlayer || !pPlayer->parentCell || pPlayer->IsStillLoading())
+        return;
+    for (const auto& shut : Gardner::Gates::Doors)
+    {
+        if (pPlayer->parentCell->formID != shut.Room || !Holds(std::span(Gardner::Gates::Checks).subspan(shut.First, shut.Count), [this](const Gardner::Story::Check& acCheck) { return Answer(acCheck); }))
+            continue;
+        auto* pDoor = Cast<TESObjectREFR>(TESForm::GetById(shut.Door));
+        auto* pLock = pDoor && !pDoor->IsDeleted() && !pDoor->IsDisabled() && !pDoor->IsStillLoading() ? pDoor->GetLock() : nullptr;
+        if (!pLock || !pLock->IsLocked())
+            continue;
+        pLock->SetLock(false);
+        pDoor->LockChange();
+        spdlog::info("Opened door {:X}, this save's own quest needs somebody behind it", shut.Door);
+        m_world.GetOverlayService().SendSystemMessage(shut.Text);
+    }
+}
+
 void StoryService::OnUpdate(const UpdateEvent&) noexcept
 {
+    WatchOrders();
     if (!m_released.empty() && std::chrono::steady_clock::now() >= m_rouseAt)
     {
-        for (const uint32_t id : std::exchange(m_released, {}))
+        const auto now = std::chrono::steady_clock::now();
+        for (const auto& released : std::exchange(m_released, {}))
         {
-            auto* pActor = Cast<Actor>(TESForm::GetById(id));
-            if (pActor && CanBeRoused(pActor))
-                Rouse(m_world, pActor);
+            auto* pActor = Cast<Actor>(TESForm::GetById(released.Id));
+            if (!pActor || pActor->IsDead() || pActor->IsDeleted() || pActor->GetExtension()->IsRemote())
+                continue;
+            // Whoever has no model at the moment may have one soon. Townspeople keep their seats, like in SettlePrivate.
+            const auto waited = now - released.Since;
+            if (CanBeRoused(pActor) ? !Rouse(m_world, pActor, pActor->GetExtension()->IsOfStory() && waited >= std::chrono::seconds(5)) : waited < std::chrono::minutes(1))
+                m_released.push_back(released);
         }
+        m_rouseAt = now + std::chrono::seconds(2);
     }
+    // The quests are the same without a server.
+    OpenShutIn();
     if (!m_transport.IsOnline())
         return;
     const auto now = m_world.GetTick();
@@ -601,6 +825,7 @@ void StoryService::OnDisconnected(const DisconnectedEvent& acEvent) noexcept
     m_spoken.clear();
     m_sent.clear();
     m_told.clear();
+    m_toldErrands.clear();
     m_toldAttacks.clear();
     m_toldFacing.clear();
     m_toldAlong.clear();
@@ -713,7 +938,12 @@ void StoryService::ReviewNeeds(const uint64_t aNow) noexcept
         }
         const bool shared = pOwn || pCopy;
         if (shared && need != Gardner::Need::None && request.Needs.size() < 512)
-            request.Needs[pOwn ? pOwn->Id : pCopy->Id] = need;
+        {
+            const uint32_t number = pOwn ? pOwn->Id : pCopy->Id;
+            request.Needs[number] = need;
+            if (form.Want.What.Task != Gardner::Errand::kNoTask)
+                request.Errands[number] = form.Want.What;
+        }
         if (pOwn && form.Along && request.Along.size() < 512)
             request.Along.insert(pOwn->Id);
         uint32_t facing{};
@@ -743,6 +973,7 @@ void StoryService::ReviewNeeds(const uint64_t aNow) noexcept
     if (!m_world.GetPartyService().IsInParty())
     {
         m_told.clear();
+        m_toldErrands.clear();
         m_toldAttacks.clear();
         m_toldFacing.clear();
         m_toldAlong.clear();
@@ -750,10 +981,11 @@ void StoryService::ReviewNeeds(const uint64_t aNow) noexcept
         return;
     }
     // Whom a copy goes for is only a wish. Once this game runs that NPC, the same words are news to the server.
-    if (request.Needs == m_told && request.Attacks == m_toldAttacks && request.Facing == m_toldFacing && request.Along == m_toldAlong && ownFights == m_toldFights && aNow < m_nextReport)
+    if (request.Needs == m_told && request.Errands == m_toldErrands && request.Attacks == m_toldAttacks && request.Facing == m_toldFacing && request.Along == m_toldAlong && ownFights == m_toldFights && aNow < m_nextReport)
         return;
     m_transport.Send(request);
     m_told = std::move(request.Needs);
+    m_toldErrands = std::move(request.Errands);
     m_toldAttacks = std::move(request.Attacks);
     m_toldFacing = std::move(request.Facing);
     m_toldAlong = std::move(request.Along);
@@ -793,9 +1025,9 @@ void StoryService::SettlePrivate(const entt::entity aEntity, Actor* apActor, con
     }
     if (!form.RouseAt || aNow < form.RouseAt)
         return;
-    form.RouseAt = 0;
-    // An enemy in ambush sits in a coffin. Townspeople keep their seats.
-    Rouse(m_world, apActor, Gardner::Fights(form.Want.Kind));
+    // An enemy in ambush sits in a coffin. Townspeople keep their seats, and somebody with a quest gets a moment to stand up without help.
+    if (Rouse(m_world, apActor, Gardner::Fights(form.Want.Kind) || (form.Want.Kind == Gardner::Need::Story && aNow >= form.RouseAt + 5000)))
+        form.RouseAt = 0;
 }
 
 // This player could only kill such an enemy for nothing, and then their quest would wait forever. So the enemy neither

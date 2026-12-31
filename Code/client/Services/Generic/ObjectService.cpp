@@ -106,13 +106,15 @@ Set<const TESObjectREFR*> GetPlayerStashContainers() noexcept
     return containers;
 }
 
-bool ShouldSyncObject(const TESObjectREFR* apObject, const Set<const TESObjectREFR*>& acPlayerStashContainers) noexcept
+// A lock says nothing about what lies behind it, so aContents is false for that.
+bool ShouldSyncObject(const TESObjectREFR* apObject, const Set<const TESObjectREFR*>& acPlayerStashContainers, const bool aContents = true) noexcept
 {
     if (!apObject || !apObject->baseForm || apObject->IsTemporary() || apObject->baseForm->formType != FormType::Container)
         return false;
 
+    const uint32_t kind = apObject->baseForm->formID;
     if (acPlayerStashContainers.contains(apObject) || Gardner::MerchantChest(apObject->formID) ||
-        (!World::Get().GetServerSettings().SyncPlayerHomes && Gardner::HomesteadChest(apObject->baseForm->formID)))
+        (!World::Get().GetServerSettings().SyncPlayerHomes && (Gardner::HomesteadChest(kind) || (aContents && Gardner::KeepsItsThings(kind)))))
         return false;
 
     // A quest of this game uses it. Its reward and what the quest needs from it are there once for every player.
@@ -376,7 +378,7 @@ void ObjectService::DiscoverObjects(bool aRetry) noexcept
             continue;
         if (!ShouldSyncObject(pObject, playerStashContainers))
         {
-            spdlog::warn("Excluding sync for {:X}", pObject->formID);
+            spdlog::debug("Excluding sync for {:X}", pObject->formID);
             continue;
         }
 
@@ -833,7 +835,7 @@ bool OpensForParty(TESObjectREFR* apObject) noexcept
     PAPYRUS_FUNCTION(TESForm*, ObjectReference, GetKey);
 
     const Lock* pLock = apObject->GetLock();
-    return pLock && Gardner::OpensTogether(ObjectService::Look(apObject), ShouldSyncObject(apObject, GetPlayerStashContainers()),
+    return pLock && Gardner::OpensTogether(ObjectService::Look(apObject), ShouldSyncObject(apObject, GetPlayerStashContainers(), false),
                                            pLock->lockLevel, s_pGetKey(apObject) != nullptr);
 }
 }

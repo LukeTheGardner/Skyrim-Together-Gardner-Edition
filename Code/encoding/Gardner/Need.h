@@ -62,6 +62,42 @@ struct Moment
     bool Chats;    // nobody but nameless enemies of this player takes part in the scene, such as bandits at their fire
 };
 
+// What a quest wants of somebody whom it needs (Need::Story). Mostly they only have to stand, sit or walk somewhere. While two players
+// are on the same step, one of them is enough for both.
+struct Errand
+{
+    static constexpr uint32_t kNoTask = 0; // only this save's own one will do
+
+    uint32_t Task{}; // which packages they follow. An odd number is a walk whose end takes a step of the quest.
+    bool Own{};      // right now they talk to this player, or a scene goes on with them
+
+    [[nodiscard]] static constexpr uint32_t Number(uint32_t aRow, bool aOnTheWay) noexcept { return (aRow + 1) << 1 | uint32_t{aOnTheWay}; }
+    [[nodiscard]] constexpr bool OnTheWay() const noexcept { return Task & 1; }
+
+    // Several quests can have plans with the same person.
+    constexpr void Join(uint32_t aTask) noexcept
+    {
+        const uint32_t both = ((Task >> 1) * 1000003u + (aTask >> 1)) << 1 | ((Task | aTask) & 1);
+        Task = Task && aTask ? both | uint32_t{both < 2} << 1 : kNoTask;
+    }
+
+    bool operator==(const Errand&) const noexcept = default;
+};
+
+// Whether a game can do with the copy of the one that another game runs. A scene over there may go on without this player. But at the end
+// of a walk it is time for the own one, because nobody else could take that step here.
+[[nodiscard]] constexpr bool CopyWillDo(const Errand& acRuns, const Errand& acSees) noexcept
+{
+    return acSees.Task != Errand::kNoTask && !acSees.Own && acRuns.Task == acSees.Task && !(acRuns.Own && acSees.OnTheWay());
+}
+
+// A step reaches the partner a little later. Until then the two seem to want different things.
+[[nodiscard]] constexpr bool MayCatchUp(const Errand& acRuns, const Errand& acSees, uint64_t aDiffersSince, uint64_t aNow) noexcept
+{
+    return acRuns.Task != Errand::kNoTask && acSees.Task != Errand::kNoTask && !acSees.Own && !(acRuns.Own && acSees.OnTheWay()) &&
+           aNow < aDiffersSince + 5000;
+}
+
 // Reads what somebody else sent. An unknown reason is none.
 template <class Reader> [[nodiscard]] Need ReadNeed(Reader& aReader) noexcept
 {
@@ -164,6 +200,13 @@ enum class Outcome : uint8_t
     if (aOwner == Need::None || (aOwner == Need::Grudge && aOther == Need::Company))
         return Outcome::Take;
     return Outcome::Part;
+}
+
+// The same with what the quests want. Two players on the same step share the person.
+[[nodiscard]] constexpr Outcome Settle(Need aOwner, const Errand& acOwner, Need aOther, const Errand& acOther, bool aAttacked = false) noexcept
+{
+    const auto outcome = Settle(aOwner, aOther, aAttacked);
+    return outcome == Outcome::Part && aOwner == Need::Story && aOther == Need::Story && CopyWillDo(acOwner, acOther) ? Outcome::Stay : outcome;
 }
 
 // This save's own enemy has fought in a scene of its quest. As a partner's copy it is in no fight of this game any more, and a
@@ -271,18 +314,27 @@ struct Aim
 // A scene stops between two lines and an enemy loses sight of somebody. What was needed stays so for a while.
 struct Want
 {
+    static constexpr uint64_t kPause = 10000;
+
     Need Kind{};
     uint64_t SeenAt{};
+    Errand What{};
+    uint64_t OwnUntil{};
 
-    constexpr Need See(Need aNow, uint64_t aTick) noexcept
+    constexpr Need See(Need aNow, uint64_t aTick, const Errand& acWhat = {}) noexcept
     {
         if (aNow != Need::None)
         {
             Kind = aNow;
             SeenAt = aTick;
+            What = aNow == Need::Story ? acWhat : Errand{};
+            if (What.Own)
+                OwnUntil = aTick + kPause;
         }
-        else if (Kind != Need::None && aTick >= SeenAt + 10000)
-            Kind = Need::None;
+        // Between two scenes nobody changes places.
+        What.Own = Kind == Need::Story && aTick < OwnUntil;
+        if (aNow == Need::None && Kind != Need::None && aTick >= SeenAt + kPause)
+            *this = {};
         return Kind;
     }
 };

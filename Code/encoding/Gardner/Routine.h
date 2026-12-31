@@ -1,5 +1,7 @@
 #pragma once
 
+#include "MoveQueue.h"
+
 #include <cstdint>
 #include <cmath>
 #include <string_view>
@@ -60,6 +62,132 @@ struct Halt
         Halted = aStill;
         Started = !aStill && aWalking;
         return aStill ? "moveStop" : aWalking ? "moveStart" : nullptr;
+    }
+};
+
+// A script of this save can put somebody to another place while a partner's game runs them. Nothing moves a copy but that game, so
+// nobody would learn of it. This remembers the place, in case the partner's quest doesn't send them there as well. It stays when the copy
+// passes from one partner to the next.
+struct SentAway
+{
+    static constexpr float kFar = 512.f; // two who stand closer than this become one again, see MayMeet
+    static constexpr double kLasts = 10000.;
+
+    bool Known{};
+    bool Alone{}; // the partner's one has had the time to come after, and has not
+    bool Doubt{}; // perhaps this save has sent them back since then. Each game needs its own one, but it stays where the partner's one is.
+    float X{}, Y{}, Z{};
+    uint32_t Space{}; // the interior or the land with that place, or zero if the game has not told
+
+    // Something has already moved the copy itself. Skyrim can also put it into another house and leave it at the old numbers, because
+    // HookSetPosition holds only those. That says nothing about where in there.
+    void Look(float aX, float aY, float aZ, uint32_t aSpace, double aNow) noexcept
+    {
+        // At last it shows which house the numbers belong to.
+        if (Counts(aNow) && !Space && ShownAt != 0. && ShownSpace && aSpace != ShownSpace && Near(aX, aY, aZ, ShownX, ShownY, ShownZ))
+            Space = aSpace;
+        if (ShownAt != 0. && aNow <= ShownAt + 1000. && !Near(aX, aY, aZ, ShownX, ShownY, ShownZ) && !JustLeft(aX, aY, aZ, aNow))
+            Wish(aX, aY, aZ, aSpace, aNow);
+    }
+
+    // What the game has asked for since the last time
+    void Hear(const MoveQueue::Order& acOrder, double aNow) noexcept
+    {
+        if (acOrder.Moved)
+            Wish(acOrder.X, acOrder.Y, acOrder.Z, acOrder.Space, aNow);
+        // A copy that stands in the house of the order by now says nothing about the one before.
+        if (acOrder.Back && (ShownSpace ? acOrder.BackSpace == ShownSpace : acOrder.BackSpace != Space))
+            Return(acOrder.Exact, aNow);
+    }
+
+    // Sent back to where the partner's one is, or the engine has only said once more where that is. Going to the place before would be
+    // wrong in one case, and sharing them in the other one.
+    void Return(bool aExact, double aNow) noexcept
+    {
+        if (!Counts(aNow))
+            return;
+        if (aExact || aNow <= Since + 250.)
+            Doubt = true;
+        else
+            Known = Alone = Doubt = false;
+    }
+
+    // This save wants them there. The engine can still hold on to the place that they have just left, and that is no wish.
+    void Wish(float aX, float aY, float aZ, uint32_t aSpace, double aNow) noexcept
+    {
+        const bool elsewhere = aSpace && ShownSpace && aSpace != ShownSpace;
+        if (!elsewhere && ShownAt != 0. && Near(aX, aY, aZ, ShownX, ShownY, ShownZ))
+        {
+            // Only a move that names its space can send them back, because the engine sets a position for many reasons. The copy itself
+            // is in the other house already, see MoveQueue, so this game has to bring its own one home.
+            if (aSpace)
+                Return(true, aNow);
+            return;
+        }
+        if (!elsewhere && JustLeft(aX, aY, aZ, aNow))
+            return;
+        // The other house already, but still the old numbers. That belongs to the move before.
+        if (elsewhere && Counts(aNow) && aSpace == Space && aNow <= Since + 250. && Near(aX, aY, aZ, ShownX, ShownY, ShownZ))
+            return;
+        // A script can ask again and again. The time runs from the first one.
+        const bool again = Counts(aNow) && Near(aX, aY, aZ, X, Y, Z) && (!aSpace || !Space || aSpace == Space);
+        if (!again)
+        {
+            Since = aNow;
+            Alone = Doubt = false;
+        }
+        // There after all
+        if (aSpace)
+            Doubt = false;
+        if (aSpace || !again)
+            Space = aSpace;
+        Known = true;
+        X = aX;
+        Y = aY;
+        Z = aZ;
+    }
+
+    // Where they stood until now
+    void Leave(float aX, float aY, float aZ, double aNow) noexcept
+    {
+        LeftX = aX;
+        LeftY = aY;
+        LeftZ = aZ;
+        LeftAt = aNow;
+    }
+
+    // Where the partner's game has them
+    void Show(float aX, float aY, float aZ, uint32_t aSpace, double aNow) noexcept
+    {
+        const bool moves = ShownAt != 0. && !Near(aX, aY, aZ, ShownX, ShownY, ShownZ);
+        // The copy is in the other house without having moved. That was this save, see Look, and the partner's one is still where it was.
+        if (Counts(aNow) && ShownAt != 0. && !moves && Space && aSpace == Space && ShownSpace)
+            aSpace = ShownSpace;
+        if (moves)
+            Leave(ShownX, ShownY, ShownZ, aNow);
+        ShownX = aX;
+        ShownY = aY;
+        ShownZ = aZ;
+        ShownSpace = aSpace;
+        ShownAt = aNow;
+        if (!Counts(aNow) || (Near(aX, aY, aZ, X, Y, Z) && (!Space || !aSpace || Space == aSpace)))
+            Known = false;
+        Alone = Known && aNow >= Since + 2500.;
+    }
+
+    // Whether the place still counts for this save's own one
+    [[nodiscard]] bool Counts(double aNow) const noexcept { return Known && aNow <= Since + kLasts; }
+
+    float ShownX{}, ShownY{}, ShownZ{}, LeftX{}, LeftY{}, LeftZ{};
+    uint32_t ShownSpace{};
+    double ShownAt{}, LeftAt{}, Since{};
+
+private:
+    [[nodiscard]] bool JustLeft(float aX, float aY, float aZ, double aNow) const noexcept { return LeftAt != 0. && aNow < LeftAt + 2000. && Near(aX, aY, aZ, LeftX, LeftY, LeftZ); }
+    [[nodiscard]] static constexpr bool Near(float aX, float aY, float aZ, float aToX, float aToY, float aToZ) noexcept
+    {
+        const float x = aX - aToX, y = aY - aToY, z = aZ - aToZ;
+        return x * x + y * y + z * z < kFar * kFar;
     }
 };
 

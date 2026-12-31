@@ -12,6 +12,7 @@ import { ClientService } from 'src/app/services/client.service';
 import { GroupService } from 'src/app/services/group.service';
 import { PlayerListService } from 'src/app/services/player-list.service';
 import { Sound, SoundService } from 'src/app/services/sound.service';
+import { UiRepository } from 'src/app/store/ui.repository';
 
 /** How long a button waits for the second press, in milliseconds. */
 const SURE_TIME = 4000;
@@ -78,6 +79,7 @@ export class PartyMenuComponent implements OnDestroy {
     private readonly chatService: ChatService,
     private readonly soundService: SoundService,
     private readonly changes: ChangeDetectorRef,
+    private readonly uiRepository: UiRepository,
   ) {}
 
   ngOnDestroy() {
@@ -127,6 +129,12 @@ export class PartyMenuComponent implements OnDestroy {
   public travel(id: number) {
     this.soundService.play(Sound.Ok);
     this.clientService.teleportToPlayer(id);
+  }
+
+  /** The books on the shelves in the homes of a friend */
+  public books(friend: Player) {
+    this.soundService.play(Sound.Focus);
+    this.uiRepository.openShelvesView(friend.id, friend.name);
   }
 
   public switchMap(on: boolean) {

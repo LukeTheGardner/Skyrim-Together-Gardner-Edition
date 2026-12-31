@@ -659,3 +659,25 @@ TEST_CASE("The generated tables are sorted and stay inside their lists", "[gardn
     }
     REQUIRE(Of(Tables::Holds, 0x14).empty());
 }
+
+TEST_CASE("No words lead past the box in the hall of the Greybeards", "[gardner.story]")
+{
+    // Arngeir's lesson can be said from 25 on. Whoever has not crossed the hall themselves has no lesson yet, whatever a friend tells.
+    constexpr uint32_t kWay = 0x242BA;
+    const auto steps = Of(Tables::Steps, kWay);
+    const auto step = std::find_if(steps.begin(), steps.end(), [](const Step& acStep) { return acStep.Stage == 30; });
+    REQUIRE(step != steps.end());
+    const auto ways = std::span{Tables::Ways}.subspan(step->First, step->Count);
+    REQUIRE(std::any_of(ways.begin(), ways.end(), [](const Way& acWay) { return acWay.From >= 20; }));
+    const auto marks = Of(Tables::Marks, kWay);
+    const Known known{marks, Of(Tables::Brings, kWay), Of(Tables::Besides, kWay)};
+    const std::vector<uint16_t> late{5, 8}, inside{5, 8, 20, 25}, before{5, 8, 20, 25}, less{5, 8}, since{30}, all{20, 25, 30};
+    for (const Way& way : ways)
+    {
+        REQUIRE(Lacks(30, way.From, {}, known, {before, since}, late));
+        REQUIRE(Lacks(30, way.From, {}, known, {less, all}, late)); // The friend has crossed it since their last word.
+        REQUIRE_FALSE(Lacks(30, way.From, {}, known, {before, since}, inside));
+    }
+    // It is a gate for the steps behind it only.
+    REQUIRE_FALSE(Lacks(8, 5, {}, known, {before, since}, less));
+}

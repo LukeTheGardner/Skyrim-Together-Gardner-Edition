@@ -1,6 +1,7 @@
 #include <TiltedOnlinePCH.h>
 
 #include <Services/StepService.h>
+#include <Services/MissionService.h>
 #include <Services/CharacterService.h>
 #include <Services/OverlayService.h>
 #include <Services/PapyrusService.h>
@@ -38,10 +39,14 @@ constexpr uint64_t kLook = 500;
 // Two minutes for a step, one minute to say yes to one and twenty seconds to accept a quest in a talk. Time in a menu or in
 // a talk does not count.
 constexpr uint32_t kPatience = 240, kPatienceToAgree = 120, kPatienceToAccept = 40;
+// Every load of a save takes a companion out of the party for a moment. For ten minutes the party keeps their place.
+constexpr uint32_t kReturns = 1200;
 constexpr size_t kMostOffers = 256;
 constexpr uint32_t kSaysWhy = 10; // looks until the log says what a step waits for
 // A question that ended before its time comes again earlier, because whoever it was about may walk on.
 constexpr uint64_t kTellAgain = 600000, kAskAgain = 120000, kAskOnce = 30000;
+// Whoever leaves a question about earlier talks alone would rather have them themselves.
+constexpr uint64_t kLeaveAlone = 1800000;
 // For so long a goal in the journal may come from what a companion has said. Whatever writes one later is this player's own doing.
 constexpr uint64_t kWrites = 60000;
 // A step may take the game a moment, and until then the quest does not show it. Another member may tell of the same step.
@@ -57,6 +62,10 @@ constexpr uint64_t kRefusal = 600000, kSomebodys = 120000;
 constexpr uint32_t kCoins = 0xF;
 // Two cells. Whoever is further away may not be loaded.
 constexpr float kReach = 8192.f;
+// Words from before count beside whoever has said them.
+constexpr float kBeside = 1024.f;
+// For so long after a loading screen the server may not know yet where this player is.
+constexpr uint64_t kArrives = 1000;
 
 void Tidy(Vector<uint16_t>& aStages) noexcept
 {
@@ -116,6 +125,13 @@ bool IsHere(TESObjectREFR* apReference) noexcept
     if (auto* pActor = Cast<Actor>(apReference); pActor && (pActor->IsDead() || !pActor->GetNiNode()))
         return false;
     return pSpace ? Gardner::WithinReach(apReference->position, pPlayer->position, kReach) : apReference->parentCell == pPlayer->parentCell;
+}
+
+// The building or cave somebody is in, or the land
+uint32_t PlaceOf(const TESObjectREFR* apReference) noexcept
+{
+    const auto* pSpace = apReference->GetWorldSpace();
+    return pSpace ? pSpace->formID : apReference->parentCell->formID;
 }
 
 // Whether somebody is dead in this player's own game. Then they can't have said anything here, wherever this player is.
@@ -196,10 +212,11 @@ constexpr bool IsPrice(const Gives aWhat) noexcept
     return aWhat == Gives::Price || aWhat == Gives::RolePrice;
 }
 
-// What a question is about: one choice, or taking on the quest, however many steps that has
+// What a question is about: one choice, taking on the quest, however many steps that has, or everything that was said in it without
+// this player
 uint64_t KeyOf(const Step& acStep) noexcept
 {
-    return uint64_t{acStep.Quest} << 16 | (acStep.Asks ? acStep.Stage : 0);
+    return uint64_t{acStep.Quest} << 16 | (acStep.Asks ? acStep.Stage : acStep.Accepts ? 0 : 0xFFFF);
 }
 
 const char* LabelOf(const Step& acStep) noexcept
@@ -313,6 +330,7 @@ void StepService::Toggle() noexcept
         m_off ? "What others in your party say no longer takes your quests further. Type /queststeps to change that."
               : "When somebody in your party talks a quest further, yours goes on too if you are there and have come as far.");
     m_agreed.clear();
+    m_catchingUp.clear();
     m_question = 0;
     m_caughtUp = 0;
 }
@@ -323,17 +341,18 @@ void StepService::ToggleAnywhere() noexcept
     m_caughtUp = 0;
     if (m_off)
         Toggle();
-    // Whatever has waited for this player from afar counts no more. What was said beside them still does, for as long as ever.
+    // Whatever has waited for this player from afar counts only beside whoever has said it. What was said beside them still does as ever.
     if (!m_anywhere)
+        std::erase_if(m_offers, [&](const Offer& acOffer) { return acOffer.Far && !Keeps(acOffer.Quest, acOffer.Round); });
+    for (Offer& offer : m_offers)
     {
-        std::erase_if(m_offers, [](const Offer& acOffer) { return acOffer.Far; });
-        for (Offer& offer : m_offers)
-            offer.Anywhere = false;
+        offer.Kept = !m_anywhere && offer.Far;
+        offer.Anywhere = m_anywhere || offer.Kept;
     }
     spdlog::info("Steps of others count here from any distance {}", m_anywhere);
     m_world.GetOverlayService().SendSystemMessage(
         m_anywhere ? "What others in your party say in a talk now counts for you wherever you are, and so does what they have said since you came together. A step waits until your own quest has come as far. Type /questsanywhere to change that."
-                   : "What others in your party say in a talk counts for you only if you are near them.");
+                   : "What others in your party say in a talk counts for you if you are near them, or once you stand beside the same person.");
 }
 
 bool StepService::Accept() noexcept
@@ -341,19 +360,27 @@ bool StepService::Accept() noexcept
     if (!m_question)
         return false;
     if (m_world.GetTick() < m_questionAt + kReads)
+    {
+        spdlog::info("Quest input ignored during reading window, decision {}", m_question);
         return true;
+    }
     // The yes is for what the question has named and for nothing else that was said in the same talk.
     const auto any = [&](const auto& acIs) { return std::any_of(m_offers.begin(), m_offers.end(), [&](const Offer& acOffer) { return DecisionOf(acOffer) == m_question && acIs(acOffer); }); };
     if (!any([&](const Offer& acOffer) { return Weigh(acOffer, Cast<TESQuest>(TESForm::GetById(acOffer.Quest))) == Verdict::Take; }))
     {
+        spdlog::info("Player says yes, and the step is not ready");
         Utils::ShowHudMessage(any([&](const Offer& acOffer) { return IsThere(acOffer); }) ? "You can't do the same right now." : "Stay with the person they talked to and press G again.");
         return true;
     }
+    spdlog::info("Quest consent accepted, decision {}", m_question);
+    spdlog::info("Player says yes");
     m_agreed.insert(m_question);
     // It may have taken more than one talk to accept the quest. That is one decision all the same.
     if (const auto asks = std::find_if(m_offers.begin(), m_offers.end(), [&](const Offer& acOffer) { return DecisionOf(acOffer) == m_question; }); asks != m_offers.end())
     {
         m_refused.erase(asks->Quest);
+        if (const Step* pStep = FindStep(asks->Quest, asks->Stage); !asks->RecallUntil && asks->Kept && pStep && !pStep->Asks && !(pStep->Accepts && !Accepted(Cast<TESQuest>(TESForm::GetById(asks->Quest)))))
+            m_catchingUp.insert(asks->Quest);
         const auto takesOn = [&](const Offer& acOffer) { const Step* pStep = FindStep(acOffer.Quest, acOffer.Stage); return pStep && pStep->Accepts && !pStep->Asks; };
         if (takesOn(*asks))
             for (const Offer& offer : m_offers)
@@ -380,19 +407,29 @@ void StepService::Close(const uint32_t aQuest) noexcept
     m_invited.erase(aQuest);
     m_behind.erase(aQuest);
     m_refused.erase(aQuest);
+    m_catchingUp.erase(aQuest);
     for (auto it = m_asked.begin(); it != m_asked.end();)
         it = it->first >> 16 == aQuest ? m_asked.erase(it) : std::next(it);
+}
+
+// Whoever has left may come back with an older save, even before the next look. Their words still wait, but no longer count without a question.
+void StepService::Roster(std::span<const uint32_t> aMembers) noexcept
+{
+    for (Offer& offer : m_offers)
+        if (std::find(aMembers.begin(), aMembers.end(), offer.Id) == aMembers.end())
+            offer.SyncToken = 0;
 }
 
 // Who has waited long for a step keeps it when the connection breaks or a save is loaded. Every look asks everything anew.
 void StepService::Forget() noexcept
 {
     m_seen.clear();
-    std::erase_if(m_offers, [](const Offer& acOffer) { return !acOffer.Anywhere; });
+    std::erase_if(m_offers, [](const Offer& acOffer) { return !acOffer.Anywhere || acOffer.RecallUntil; });
     const auto theirs = std::exchange(m_theirs, {});
     for (Offer& offer : m_offers)
     {
         offer.Id = 0; // A server that has started anew gives the numbers to others.
+        offer.SyncToken = 0;
         if (theirs.contains(offer.Quest))
             m_theirs.insert(offer.Quest);
     }
@@ -401,6 +438,7 @@ void StepService::Forget() noexcept
     m_joining.clear();
     m_joined.clear();
     m_agreed.clear();
+    m_catchingUp.clear();
     m_question = 0;
 }
 
@@ -420,16 +458,39 @@ bool StepService::IsFrom(const Offer& acOffer, const uint32_t aMember, const Str
 // Steps of somebody who is not in this party right now do not count.
 bool StepService::InParty(const Offer& acOffer) const noexcept
 {
-    const auto& party = m_world.GetPartyService();
-    const auto& players = party.GetPlayers();
-    return std::any_of(players.begin(), players.end(), [&](const auto& acPlayer) { return party.IsMember(acPlayer.first) && IsFrom(acOffer, acPlayer.first, acPlayer.second); });
+    return TellerOf(acOffer) != 0;
 }
 
-// Whether whoever they talked to is there for this player as well
+// The number that whoever told of a step has right now, or 0
+uint32_t StepService::TellerOf(const Offer& acOffer) const noexcept
+{
+    const auto& party = m_world.GetPartyService();
+    const auto& players = party.GetPlayers();
+    const auto teller = std::find_if(players.begin(), players.end(), [&](const auto& acPlayer) { return party.IsMember(acPlayer.first) && IsFrom(acOffer, acPlayer.first, acPlayer.second); });
+    return teller == players.end() ? 0 : teller->first;
+}
+
+// Whether words that this player has not heard may wait until they stand beside the same person. A job that begins anew, or one that leads
+// every player somewhere else, would mix them up with those for the next one.
+bool StepService::Keeps(const uint32_t aQuest, const uint32_t aRound) const noexcept
+{
+    const auto* pQuest = Cast<TESQuest>(TESForm::GetById(aQuest));
+    const auto own = m_rounds.find(aQuest);
+    return pQuest && !aRound && (own == m_rounds.end() || !own->second) && !(pQuest->flags & TESQuest::Flags::AllowRepeatStages) && Of(Tables::Seeks, aQuest).empty();
+}
+
+// Whether whoever they talked to is there for this player as well. If a member has gone, their words wait for them to come back.
+// Nobody is offered a quest from before in front of somebody who may have it, unless the companion who has taken it on is there.
 bool StepService::IsThere(const Offer& acOffer) const noexcept
 {
     auto* pSpeaker = Cast<TESObjectREFR>(TESForm::GetById(acOffer.Speaker));
-    return acOffer.Anywhere ? !IsGone(pSpeaker) && InParty(acOffer) : IsHere(pSpeaker);
+    const uint32_t teller = TellerOf(acOffer);
+    if (!teller)
+        return false;
+    if (!acOffer.Kept)
+        return acOffer.Anywhere ? !IsGone(pSpeaker) : IsHere(pSpeaker);
+    return IsHere(pSpeaker) && Gardner::WithinReach(pSpeaker->position, PlayerCharacter::Get()->position, kBeside) &&
+           (!Accepting(acOffer.Quest, acOffer.Stage) || IsHere(m_world.GetCharacterService().ResolveRemotePlayer(teller)));
 }
 
 // What a yes is about: a choice or a price by itself, or taking on a quest with all steps of that talk that belong to it. Talks are
@@ -552,6 +613,18 @@ bool StepService::Accepted(TESQuest* apQuest) const noexcept
     return false;
 }
 
+const char* StepService::NameInJournal(const uint32_t aQuest) const noexcept
+{
+    auto* pQuest = Cast<TESQuest>(TESForm::GetById(aQuest));
+    return pQuest && Runs(aQuest) && Accepted(pQuest) ? NameOf(pQuest) : nullptr;
+}
+
+const char* StepService::GoalInJournal(const uint32_t aQuest) const noexcept
+{
+    auto* pQuest = Cast<TESQuest>(TESForm::GetById(aQuest));
+    return pQuest && Runs(aQuest) ? OpenGoal(m_world.ctx().at<PapyrusService>(), pQuest) : nullptr;
+}
+
 Vector<std::pair<uint32_t, uint16_t>> StepService::Current() const noexcept
 {
     Vector<std::pair<uint32_t, uint16_t>> result;
@@ -581,7 +654,11 @@ void StepService::Tell(const uint64_t aNow, const bool aFresh) noexcept
 {
     // Only a talk counts for others. Whatever else moves a quest on does that in every game by itself.
     const auto spoken = m_world.GetStoryService().Spoken(aNow, kLastWords);
-    const bool loaded = std::exchange(m_loaded, false);
+    // Where the quests of a loaded save stand has to reach the others, so it waits for somebody to hear it. Said on arrival as well, it
+    // already puts right what the server remembers from before the load.
+    const bool company = m_world.GetPartyService().GetPartyMembers().size() > 1;
+    const bool loaded = m_loaded && (company || aFresh);
+    m_loaded &= !company;
     uint32_t last{};
     for (const Step& step : Tables::Steps)
     {
@@ -595,6 +672,7 @@ void StepService::Tell(const uint64_t aNow, const bool aFresh) noexcept
         {
             RequestQuestStep stands;
             stands.Step.Loaded = true;
+            stands.Step.Round = m_rounds[last];
             stands.Step.Before = DoneStages(pQuest);
             if (!stands.Step.Before.empty() && m_world.GetModSystem().GetServerModId(last, stands.Step.Quest) && stands.Step.Valid())
                 m_loaded |= !m_transport.Send(stands);
@@ -645,6 +723,10 @@ void StepService::Tell(const uint64_t aNow, const bool aFresh) noexcept
         {
             std::set_difference(now.Done.begin(), now.Done.end(), request.Step.Before.begin(), request.Step.Before.end(),
                                 std::back_inserter(request.Step.Since));
+            // These are observations, before echo filtering. A retry can report the same delta.
+            // A poll is a set, never a causal order or a receipt for the fragment's side effects.
+            for (const auto observed : request.Step.Since)
+                spdlog::info("Quest poll {:X} saw stage {}, current {}, running {}, round {}, tick {}", last, observed, pQuest->currentStage, runs, request.Step.Round, aNow);
             std::erase_if(request.Step.Since, [&](const uint16_t aStage)
             { return std::any_of(m_taken.begin(), m_taken.end(), [&](const Taken& acTaken) { return acTaken.Step.Quest == last && acTaken.Step.Stage == aStage; }); });
         }
@@ -840,6 +922,8 @@ std::string StepService::Reason(const Offer& acOffer, TESQuest* apQuest) const n
 {
     const Step* pStep = FindStep(acOffer.Quest, acOffer.Stage);
     auto* pSpeaker = Cast<TESObjectREFR>(TESForm::GetById(acOffer.Speaker));
+    if (apQuest && apQuest->IsStageDone(acOffer.Stage))
+        return "nothing, as it is done here";
     if (acOffer.Next)
         return "this player's last job to end";
     if (acOffer.Past)
@@ -848,10 +932,10 @@ std::string StepService::Reason(const Offer& acOffer, TESQuest* apQuest) const n
         return "the quest to begin";
     if (!Accepted(apQuest) && !pStep->Accepts && !pStep->Asks)
         return "this player to accept the quest";
-    if (acOffer.Anywhere ? IsGone(pSpeaker) : !IsHere(pSpeaker))
-        return fmt::format("{:X}, who is not here", acOffer.Speaker);
-    if (acOffer.Anywhere && !InParty(acOffer))
+    if (!InParty(acOffer))
         return "whoever took it to come back";
+    if (acOffer.Kept ? !IsThere(acOffer) : acOffer.Anywhere ? IsGone(pSpeaker) : !IsHere(pSpeaker))
+        return fmt::format("{:X}, who is not here", acOffer.Speaker);
     const auto ways = std::span{Tables::Ways}.subspan(pStep->First, pStep->Count);
     const auto done = DoneStages(apQuest);
     const Known known = KnownOf(acOffer.Quest);
@@ -901,6 +985,11 @@ const Step* StepService::NeedsYes(const Offer& acOffer, TESQuest* apQuest) const
             return pOther;
     if (pStep->Asks)
         return apQuest->IsStageDone(acOffer.Stage) ? nullptr : pStep;
+    if (acOffer.RecallUntil)
+        return pStep;
+    // Whoever comes later may want to have a talk themselves. One yes is enough for all of them in the same quest.
+    if (acOffer.Kept)
+        return m_catchingUp.contains(acOffer.Quest) ? nullptr : pStep;
     // If taking on the quest is a choice itself that comes later, that one question is enough.
     const auto steps = Of(Tables::Steps, acOffer.Quest);
     if (!pStep->Accepts || Accepted(apQuest) || std::any_of(steps.begin(), steps.end(), [&](const Step& acStep) { return acStep.Accepts && acStep.Asks && acStep.Stage > pStep->Stage; }))
@@ -925,7 +1014,8 @@ const StepService::Asked* StepService::Rests(const Offer& acOffer, const Step& a
     // A yes to the quest that does not cover this one was for something else.
     if (it != m_asked.end() && it->second.Got == Reply::kYes && !acStep.Asks)
         return nullptr;
-    return it != m_asked.end() && aNow < it->second.At + (it->second.Got == Reply::kNone && !acOffer.Anywhere ? kAskOnce : kAskAgain) ? &it->second : nullptr;
+    const bool open = it != m_asked.end() && it->second.Got == Reply::kNone;
+    return it != m_asked.end() && aNow < it->second.At + (acOffer.Kept ? open ? kAskAgain : kLeaveAlone : open && !acOffer.Anywhere ? kAskOnce : kAskAgain) ? &it->second : nullptr;
 }
 
 // Nobody chooses for somebody else. Asks about one decision at a time, and only when this player could take that very step.
@@ -941,8 +1031,17 @@ bool StepService::Agreed(const Offer& acOffer, TESQuest* apQuest, const uint64_t
         return false;
     m_question = decision;
     m_questionAt = aNow;
-    m_asked[KeyOf(*pStep)] = {aNow, Reply::kNone, !pStep->Asks && LeadsElsewhere(acOffer, apQuest)};
-    if (pStep->Accepts)
+    // Once shown, a prompt cannot turn into a silent decision when proof arrives.
+    for (auto& queued : m_offers)
+        if (!queued.RecallUntil && queued.Quest == acOffer.Quest)
+            queued.SyncToken = 0;
+    spdlog::info("Quest prompt requested, decision {}, quest {:X}, stage {}, round {}, kept {}", decision, acOffer.Quest, acOffer.Stage, acOffer.Round, acOffer.Kept);
+    auto& asked = m_asked[KeyOf(*pStep)];
+    const bool second = acOffer.RecallUntil && asked.RetryToken && asked.RetryStage == acOffer.Stage;
+    asked = {aNow, Reply::kNone, !pStep->Asks && LeadsElsewhere(acOffer, apQuest), asked.Passed};
+    asked.Retried = second;
+    // What was said without them is a question of its own. Letting that one pass is no answer to whoever asks them in person.
+    if (pStep->Accepts && !acOffer.Kept)
         m_refused.insert(acOffer.Quest);
     const char* pName = acOffer.Player.c_str();
     const char* pLabel = pStep->Asks ? LabelOf(*pStep) : nullptr;
@@ -950,7 +1049,9 @@ bool StepService::Agreed(const Offer& acOffer, TESQuest* apQuest, const uint64_t
     const std::string what = pQuest ? fmt::format("\"{}\"", pQuest) : "a quest here";
     spdlog::info("Asks about stage {} of quest {:X}", pStep->Stage, pStep->Quest);
     Utils::ShowHudMessage((pLabel          ? fmt::format("{} has {}. Press G to do the same.", pName, pLabel)
-                           : m_asked[KeyOf(*pStep)].Elsewhere
+                           : acOffer.RecallUntil ? fmt::format("Recovered one missed talk from {} in {}. Press G to count just this step.", pName, what)
+                           : acOffer.Kept && Accepted(apQuest) ? fmt::format("{} is ahead of you in {}. Press G to let their talks count for you too.", pName, what)
+                           : asked.Elsewhere
                                ? fmt::format("{} has taken on {}. Yours leads somewhere else. Press G to take it on.", pName, what)
                                : fmt::format("{} has taken on {}. Press G to take it on too.", pName, what))
                               .c_str());
@@ -992,15 +1093,19 @@ void StepService::Settle(const uint64_t aNow) noexcept
         Taken taken = std::move(m_taken[i]);
         m_taken.erase(m_taken.begin() + i);
         Offer& offer = taken.Step;
+        // Whoever has switched this off since gets no second try. Whether the companion is still in the party is asked before it, as ever.
+        offer.Anywhere &= m_anywhere || offer.Kept;
+        const bool again = !done && pQuest && !offer.RecallUntil && !offer.Matched && !offer.Tries && !m_off && (m_anywhere || offer.Kept || !offer.Far);
         // The yes counts for one more try if there is one.
-        if (done || offer.Tries)
+        if (!again)
             Decided(DecisionOf(offer));
         if (!done)
         {
             // Its code has not run, so another try can't do anything twice.
             spdlog::warn("Stage {} of quest {:X} did not come here, try {}", offer.Stage, offer.Quest, offer.Tries + 1);
-            if (pQuest && !offer.Tries++)
+            if (again)
             {
+                ++offer.Tries;
                 offer.Looks = kPatience;
                 Wait(std::move(offer));
             }
@@ -1056,15 +1161,15 @@ void StepService::Welcome(const uint64_t aNow) noexcept
 // Takes over at most one step at a time, because its own code may take the next one. Returns whether it did.
 bool StepService::Follow(const uint64_t aNow) noexcept
 {
-    // Words for which nobody can be named never count here, so there is nothing to wait for.
+    // Words for which nobody can be named never count here, so there is nothing to wait for. What is only remembered may wait for days.
     const auto open = [&](const uint32_t aQuest)
-    { return std::any_of(m_offers.begin(), m_offers.end(), [&](const Offer& acOffer) { return acOffer.Quest == aQuest && acOffer.Speaker && Accepting(acOffer.Quest, acOffer.Stage); }); };
+    { return std::any_of(m_offers.begin(), m_offers.end(), [&](const Offer& acOffer) { return acOffer.Quest == aQuest && acOffer.Speaker && !acOffer.Kept && Accepting(acOffer.Quest, acOffer.Stage); }); };
     const auto asked = [&](const uint32_t aQuest)
     { return std::any_of(m_asked.begin(), m_asked.end(), [&](const auto& acAsked) { return acAsked.first >> 16 == aQuest && aNow < acAsked.second.At + kAskAgain; }); };
-    // The question ends with the step it is about.
+    // The question ends with the step it is about. Whoever has asked it may only be loading a save, and then it comes again.
     if (m_question && std::none_of(m_offers.begin(), m_offers.end(), [&](const Offer& acOffer)
     {
-        auto* pQuest = DecisionOf(acOffer) == m_question ? Cast<TESQuest>(TESForm::GetById(acOffer.Quest)) : nullptr;
+        auto* pQuest = DecisionOf(acOffer) == m_question && InParty(acOffer) ? Cast<TESQuest>(TESForm::GetById(acOffer.Quest)) : nullptr;
         const Step* pStep = pQuest ? NeedsYes(acOffer, pQuest) : nullptr;
         return pStep && pStep->Stage == acOffer.Stage;
     }))
@@ -1076,6 +1181,38 @@ bool StepService::Follow(const uint64_t aNow) noexcept
         const uint32_t quest = m_offers[i].Quest;
         const uint16_t stage = m_offers[i].Stage;
         const uint32_t speaker = m_offers[i].Speaker;
+        // Recovered offers cannot survive movement, a new quest state, an expiry or a changed sender.
+        // The authority to ask is checked again even after G and before the ordinary local eligibility tests.
+        const auto& recalled = m_offers[i];
+        if (recalled.RecallUntil && (aNow >= recalled.RecallUntil || m_anywhere || m_off ||
+            !recalled.Id || !IsThere(recalled) || SpokeTo(speaker, aNow, kRefusal) ||
+            !m_world.ctx().at<MissionService>().StillMissing(recalled.Id, recalled.SyncToken, quest, stage, aNow)))
+        {
+            const auto stale = DecisionOf(recalled);
+            if (m_question == stale)
+            {
+                // Preserve the question history. Only an unanswered prompt interrupted
+                // at the same speaker may be requested once more, after the cooldown.
+                if (aNow < recalled.RecallUntil && !m_anywhere && !m_off && !m_agreed.contains(stale) &&
+                    !m_refused.contains(quest) && !SpokeTo(speaker, aNow, kRefusal) && IsThere(recalled) &&
+                    m_world.ctx().at<MissionService>().CanMatch(recalled.Id, recalled.SyncToken))
+                {
+                    const auto* pRule = FindStep(quest, stage);
+                    auto it = pRule ? m_asked.find(KeyOf(*pRule)) : m_asked.end();
+                    if (it != m_asked.end() && it->second.Got == Reply::kNone && !it->second.Passed && !it->second.Retried)
+                    {
+                        auto& interrupted = m_asked[KeyOf(*pRule)];
+                        interrupted.RetryToken = recalled.SyncToken;
+                        interrupted.RetrySpeaker = speaker;
+                        interrupted.RetryStage = stage;
+                    }
+                }
+                m_question = 0;
+            }
+            m_offers.erase(m_offers.begin() + i);
+            Decided(stale);
+            continue;
+        }
         // Whoever has talked to the same person and does not have the quest may have said no.
         m_offers[i].Met |= m_refused.contains(quest) || SpokeTo(speaker, aNow, kRefusal);
         auto* pQuest = Cast<TESQuest>(TESForm::GetById(quest));
@@ -1101,8 +1238,37 @@ bool StepService::Follow(const uint64_t aNow) noexcept
         const uint64_t decision = DecisionOf(m_offers[i]);
         if (verdict == Verdict::Wait && uint16_t(decision) && IsThere(m_offers[i]) && m_agreed.erase(decision))
             m_asked.erase(KeyOf(*FindStep(quest, stage)));
+        if (m_offers[i].Kept && stage && verdict == Verdict::Wait && !m_question && !m_behind.contains(quest) && IsThere(m_offers[i]) && Behind(m_offers[i], pQuest))
+            Remind(m_offers[i], pQuest);
         const bool silent = !m_question;
-        const bool take = verdict == Verdict::Take && !speaks && !early && !held.contains(quest) && Agreed(m_offers[i], pQuest, aNow);
+        const bool eligible = verdict == Verdict::Take && !speaks && !early && !held.contains(quest);
+        auto& pending = m_offers[i];
+        bool waitForProof = false;
+        // Only the consent for a single, already eligible, missed line can be inferred.
+        // Never grant the quest-wide catching-up permission that pressing G would set.
+        if (eligible && pending.SyncToken && !pending.RecallUntil && pending.Kept && pending.Far && !pending.Met && !pending.Again &&
+            !pending.Next && !pending.Past && !pending.Round && !pending.Tries && !pending.OnTheWay &&
+            pending.Since.size() == 1 && pending.Since[0] == stage && !m_anywhere && !m_off && silent &&
+            !repeats && pWay && !pWay->Gains && m_taken.empty() && !m_agreed.contains(decision) &&
+            !m_catchingUp.contains(quest) && !m_refused.contains(quest) && !asked(quest) &&
+            pending.Id && pending.Id == TellerOf(pending) && Keeps(quest, pending.Round))
+        {
+            const auto& sync = m_world.ctx().at<MissionService>();
+            const auto* pStep = FindStep(quest, stage);
+            const auto* pRef = Cast<TESObjectREFR>(TESForm::GetById(speaker));
+            if (pStep && !pStep->Asks && !pStep->Accepts && !pStep->Begins && !pStep->Cuts && !pStep->Later &&
+                pStep->Count == 1 && !m_asked.contains(KeyOf(*pStep)) && pRef && pRef->baseForm &&
+                !LeadsElsewhere(pending, pQuest) && pending.Before == DoneStages(pQuest) &&
+                sync.CanMatch(pending.Id, pending.SyncToken))
+            {
+                if (!pending.SyncWait)
+                    pending.SyncWait = aNow;
+                pending.Matched = sync.MatchesOffer(pending.Id, pending.SyncToken, quest, stage,
+                                                    pRef->baseForm->formID, pending.Before, aNow);
+                waitForProof = !pending.Matched && aNow >= pending.SyncWait && aNow - pending.SyncWait < 2500;
+            }
+        }
+        const bool take = eligible && (pending.Matched || (!waitForProof && Agreed(pending, pQuest, aNow)));
         // The time to answer begins with the question, and it is the same for every question. What comes after it may wait longer.
         if (silent && m_question)
             for (Offer& offer : m_offers)
@@ -1111,13 +1277,21 @@ bool StepService::Follow(const uint64_t aNow) noexcept
         // Nobody is told to accept a quest in a talk as long as it may still come this way, and a question waits for the one before it.
         // It ends some time, wherever this player is, unless nobody could answer it yet. What only waits for the end of an own talk, or
         // has its yes, is not given up.
+        // Whoever only walks past is asked once more when they come back. The second time is an answer as well.
+        if (m_offers[i].Kept && m_question == decision && !IsThere(m_offers[i]))
+        {
+            auto& passed = m_asked[KeyOf(*FindStep(quest, stage))];
+            passed.Got = passed.Passed ? Reply::kNo : Reply::kNone;
+            passed.Passed = true;
+            m_question = 0;
+        }
         const Step* pAsks = stage && verdict != Verdict::Never ? NeedsYes(m_offers[i], pQuest) : nullptr;
         const uint64_t needed = pAsks ? DecisionOf(m_offers[i].Talk, pAsks) : decision;
         const bool asksNow = pAsks && m_question == needed, agreed = m_agreed.contains(needed);
         const Asked* pAsked = pAsks && !asksNow ? Rests(m_offers[i], *pAsks, aNow) : nullptr;
         const bool waits = !stage ? open(quest)
-                                  : early || (pAsks && m_question && !asksNow) || (verdict == Verdict::Take && (speaks || agreed)) ||
-                                        (pAsked && pAsked->Got == Reply::kNone) || (m_offers[i].Anywhere && !asksNow && !pAsked);
+                                  : (!InParty(m_offers[i]) && ++m_offers[i].Gone <= kReturns) || early || (pAsks && m_question && !asksNow) || (verdict == Verdict::Take && (speaks || agreed)) ||
+                                        (pAsked && pAsked->Got == Reply::kNone) || (m_offers[i].Anywhere && !asksNow && (!pAsked || m_offers[i].Kept));
         // What it waited for at first often passes at once. The log says it after some seconds and once more at the end.
         const bool last = !waits && m_offers[i].Looks <= 1;
         // What it lacked at first may be there by now while something else holds it up.
@@ -1133,7 +1307,16 @@ bool StepService::Follow(const uint64_t aNow) noexcept
         }
         // Whoever lets the time pass has said no.
         if (!take && asksNow && pAsks->Stage == stage)
+        {
+            spdlog::info("Quest offer closed without acceptance, decision {}, quest {:X}, stage {}", decision, quest, stage);
             m_asked[KeyOf(*pAsks)].Got = Reply::kNo;
+        }
+        if (!take && verdict != Verdict::Never && m_offers[i].Kept)
+        {
+            m_question = 0;
+            m_offers[i++].Looks = kPatienceToAgree;
+            continue;
+        }
         Offer offer = std::move(m_offers[i]);
         m_offers.erase(m_offers.begin() + i);
         if (take)
@@ -1142,6 +1325,11 @@ bool StepService::Follow(const uint64_t aNow) noexcept
             auto carried = CarriedOf(*pWay, roles);
             m_taken.push_back({std::move(offer), pWay, std::chrono::steady_clock::now(), std::move(roles), carried, carried});
             m_taken.back().Had = Accepted(pQuest);
+            const auto& sent = m_taken.back().Step;
+            if (sent.Matched || sent.RecallUntil)
+                m_world.ctx().at<MissionService>().Expect(sent.Id, sent.SyncToken, quest, stage, aNow);
+            if (sent.Matched)
+                spdlog::info("Mission sync matched one missed line, quest {:X} stage {} player {} tick {}", quest, stage, m_taken.back().Step.Id, aNow);
             const bool done = pQuest->ScriptSetStage(stage);
             spdlog::info("Stage {} of quest {:X} counts here too, {}", stage, quest, done);
             Settle(aNow);
@@ -1151,8 +1339,15 @@ bool StepService::Follow(const uint64_t aNow) noexcept
         Decided(decision);
         if (verdict != Verdict::Wait)
             continue;
-        if (!offer.Anywhere && (stage ? Behind(offer, pQuest) : !asked(quest)))
+        if (!offer.Anywhere && InParty(offer) && (!offer.OnTheWay || IsThere(offer)) && (stage ? Behind(offer, pQuest) : !asked(quest)))
             Remind(offer, pQuest);
+        // Their own quest may still come as far.
+        if (stage && speaker && !offer.Anywhere && !offer.Next && !offer.Past && pQuest && InParty(offer) && Keeps(quest, offer.Round))
+        {
+            offer.Anywhere = offer.Kept = offer.Far = true;
+            offer.Looks = kPatienceToAgree;
+            Wait(std::move(offer));
+        }
     }
     return false;
 }
@@ -1167,13 +1362,22 @@ bool StepService::Behind(const Offer& acOffer, TESQuest* apQuest) const noexcept
     { return Lacks(acOffer.Stage, 0, std::span{Tables::Checks}.subspan(acWay.First, acWay.Count), KnownOf(acOffer.Quest), {acOffer.Before, acOffer.Since}, done); });
 }
 
+void StepService::Invited(const uint32_t aQuest, const uint32_t aSpeaker, const String& acPlayer) noexcept
+{
+    m_invited.insert(aQuest);
+    m_invitation = {aSpeaker, acPlayer, m_world.GetTick()};
+}
+
 // Says once for each quest why a companion's steps do not count here
 void StepService::Remind(const Offer& acOffer, TESQuest* apQuest) noexcept
 {
     const char* pQuest = NameOf(apQuest);
+    if (!acOffer.Stage && acOffer.Speaker && acOffer.Speaker == m_invitation.Speaker && acOffer.Player == m_invitation.Player && m_world.GetTick() < m_invitation.At + kAskAgain)
+        return;
     if (acOffer.Player.empty() || !pQuest || !(acOffer.Stage ? m_behind : m_invited).insert(acOffer.Quest).second)
         return;
     const char* pName = acOffer.Player.c_str();
+    spdlog::info("Player is told that somebody {} quest {:X}", acOffer.Stage ? "is ahead of them in" : "is on", acOffer.Quest);
     if (!acOffer.Stage)
         Utils::ShowHudMessage(fmt::format("{} is on \"{}\". Accept it yourself to go on together.", pName, pQuest).c_str());
     else if (const char* pGoal = OpenGoal(m_world.ctx().at<PapyrusService>(), apQuest))
@@ -1193,6 +1397,21 @@ void StepService::Announce(const String& acName, TESQuest* apQuest, const uint64
     Utils::ShowHudMessage(fmt::format("{} spoke for you too: {}", acName.c_str(), pQuest).c_str());
 }
 
+bool StepService::IsReady() const noexcept
+{
+    const auto* pPlayer = PlayerCharacter::Get();
+    auto* pUI = UI::Get();
+    return pPlayer && pPlayer->parentCell && !pPlayer->IsStillLoading() && pUI && !pUI->GetMenuOpen(BSFixedString("Loading Menu")) &&
+           !pUI->GetMenuOpen(BSFixedString("Main Menu"));
+}
+
+// Whether this player is on the way through a door or a journey, or has just come out of it. The server hears of the new place a little
+// later, so for that long nobody can say that they were too far away for the words of whoever went ahead.
+bool StepService::IsArriving() const noexcept
+{
+    return !IsReady() || m_late || (m_place && PlaceOf(PlayerCharacter::Get()) != m_place) || (m_arrivedAt && m_world.GetTick() < m_arrivedAt + kArrives);
+}
+
 void StepService::OnUpdate(const UpdateEvent&) noexcept
 {
     // Another save has other quests.
@@ -1207,16 +1426,11 @@ void StepService::OnUpdate(const UpdateEvent&) noexcept
         m_shared.clear();
         for (Offer& offer : m_offers)
             offer.Past = false;
-        m_loaded = true;
+        m_loaded = m_hasLoaded = true;
         m_membership = m_caughtUp = 0;
     }
     const auto* pPlayer = PlayerCharacter::Get();
     auto* pUI = UI::Get();
-    const auto ready = [&]
-    {
-        return pPlayer && pPlayer->parentCell && !pPlayer->IsStillLoading() && pUI && !pUI->GetMenuOpen(BSFixedString("Loading Menu")) &&
-               !pUI->GetMenuOpen(BSFixedString("Main Menu"));
-    };
     const auto now = m_world.GetTick();
     // Neither the last words of a talk nor the code of a step goes on while a menu stops the game. That time counts for nobody who waits
     // for them, or both this player's own words and those of a companion would pay.
@@ -1235,7 +1449,7 @@ void StepService::OnUpdate(const UpdateEvent&) noexcept
     }
     // What was taken over is due as soon as the quest shows it, whether the party is still together or not. A save from before that
     // would never get it.
-    if (!m_taken.empty() && ready())
+    if (!m_taken.empty() && IsReady())
         Settle(now);
 
     const auto& party = m_world.GetPartyService();
@@ -1257,15 +1471,16 @@ void StepService::OnUpdate(const UpdateEvent&) noexcept
     m_nextLook = now + kLook;
     m_heard.clear();
 
-    if (!ready())
+    if (!IsReady())
     {
         m_late = true;
         return;
     }
-    const auto* pSpace = pPlayer->GetWorldSpace();
-    const uint32_t place = pSpace ? pSpace->formID : pPlayer->parentCell->formID;
+    const uint32_t place = PlaceOf(pPlayer);
     if (const uint32_t before = std::exchange(m_place, place); before && before != place)
         m_late = true;
+    if (m_late)
+        m_arrivedAt = now;
 
     Join(party.GetMembershipId());
     Settle(now);
@@ -1276,9 +1491,13 @@ void StepService::OnUpdate(const UpdateEvent&) noexcept
     // The server leaves out what somebody has told who is not there right now. It counts again once they are back.
     const auto& members = party.GetPartyMembers();
     const bool back = std::any_of(members.begin(), members.end(), [&](const uint32_t aMember) { return std::find(m_around.begin(), m_around.end(), aMember) == m_around.end(); });
+    // Whoever was away while the others heard where a loaded save stands may still wait for words from before it.
+    m_loaded |= back && m_hasLoaded && m_around.size() > 1;
     if (m_around != members)
         m_around = members;
-    if (m_anywhere && !m_off && (m_caughtUp != m_membership || back))
+    if (back)
+        m_backAt = now;
+    if (!m_off && (m_caughtUp != m_membership || back))
         m_caughtUp = m_transport.Send(RequestEarlierSteps{}) ? m_membership : 0;
 
     const auto* pTopics = MenuTopicManager::Get();
@@ -1286,7 +1505,9 @@ void StepService::OnUpdate(const UpdateEvent&) noexcept
     const bool busy = pUI->numPausesGame || (pTopics && pTopics->menuOpen) || pPlayer->IsDead() || pPlayer->actorState.IsBleedingOut() ||
                       !BSInputEnableManager::IsMovementControlsEnabled() ||
                       m_world.GetCharacterService().IsRecovering(m_transport.GetLocalPlayerId(), now);
-    if (!busy && Follow(now))
+    // Whoever comes back may have loaded another save. Their word about where its quests stand takes a moment, and it can undo what
+    // still waits here.
+    if (!busy && now >= m_backAt + 4 * kLook && Follow(now))
         m_nextLook = now + 4 * kLook;
 }
 
@@ -1296,11 +1517,81 @@ void StepService::OnDisconnected(const DisconnectedEvent&) noexcept
     m_told.clear();
     m_asked.clear();
     m_invited.clear();
+    m_invitation = {};
     m_behind.clear();
     m_membership = 0;
     m_nextLook = 0;
     m_place = 0;
     m_late = false;
+    m_arrivedAt = m_backAt = 0;
+}
+
+bool StepService::CanRecall(uint32_t aPlayer, uint32_t aQuest, uint16_t aStage) const noexcept
+{
+    const auto* pEntry = Gardner::Missions::Find(aQuest);
+    const auto* pStep = FindStep(aQuest, aStage);
+    const auto& party = m_world.GetPartyService();
+    if (!Gardner::Missions::Manual(aQuest, aStage) || !pEntry || !pEntry->Once || pEntry->Repeats ||
+        !aStage || !pStep || pStep->Count != 1 ||
+        pStep->Asks || pStep->Accepts || pStep->Begins || pStep->Cuts || pStep->Later ||
+        Tables::Ways[pStep->First].Gains || !Keeps(aQuest, 0) || !m_transport.IsOnline() ||
+        !party.IsMember(aPlayer) || party.GetMembershipId() != m_offered || aPlayer == m_transport.GetLocalPlayerId() ||
+        m_off || m_anywhere || m_question || !m_taken.empty() || m_offers.size() >= kMostOffers ||
+        m_refused.contains(aQuest) || m_catchingUp.contains(aQuest) ||
+        std::any_of(m_asked.begin(), m_asked.end(), [&](const auto& acAsked)
+        {
+            if (acAsked.first >> 16 != aQuest)
+                return false;
+            const auto& prior = acAsked.second;
+            const auto now = m_world.GetTick();
+            return acAsked.first != KeyOf(*pStep) || prior.RetryStage != aStage || !prior.RetryToken || prior.Retried ||
+                   prior.Passed || prior.Got != Reply::kNone || now < prior.At + kAskAgain ||
+                   now >= prior.At + kAskAgain + kAskOnce || SpokeTo(prior.RetrySpeaker, now, kRefusal) ||
+                   !m_world.ctx().at<MissionService>().CanMatch(aPlayer, prior.RetryToken);
+        }))
+        return false;
+    return std::none_of(m_offers.begin(), m_offers.end(), [&](const Offer& acOffer) { return acOffer.Quest == aQuest; });
+}
+
+bool StepService::Recall(const NotifyQuestStep& acMessage, uint64_t aToken) noexcept
+{
+    const auto& step = acMessage.Step;
+    if (!aToken || !acMessage.Again || !acMessage.Far || acMessage.Old || !step.Valid() || step.Accepted ||
+        step.Loaded || step.Late || step.Round || step.Since.size() != 1 || !step.Speaker)
+        return false;
+    const uint32_t quest = m_world.GetModSystem().GetGameId(step.Quest);
+    const uint16_t stage = step.Since.front();
+    const uint32_t id = acMessage.PlayerId;
+    const uint64_t now = m_world.GetTick();
+    if (!CanRecall(id, quest, stage) || !m_world.ctx().at<MissionService>().StillMissing(id, aToken, quest, stage, now))
+        return false;
+    const auto& players = m_world.GetPartyService().GetPlayers();
+    const auto who = players.find(id);
+    const auto speaker = m_world.GetModSystem().GetGameId(step.Speaker);
+    auto* pQuest = Cast<TESQuest>(TESForm::GetById(quest));
+    const auto* pSpeaker = Cast<TESObjectREFR>(TESForm::GetById(speaker));
+    const auto* pRule = Gardner::Missions::Manual(quest, stage);
+    // CanRecall has verified the original question's player, exact step and cooldown.
+    if (const auto it = m_asked.find(KeyOf(*FindStep(quest, stage))); it != m_asked.end() &&
+        (it->second.RetrySpeaker != speaker || it->second.RetryToken != aToken))
+        return false;
+    if (!pRule || !speaker || !pSpeaker || !pSpeaker->baseForm || pSpeaker->baseForm->formID != pRule->Speaker ||
+        who == players.end() || who->second.empty() || !pQuest || SpokeTo(speaker, now, kRefusal) ||
+        !Accepted(pQuest) || pQuest->IsStageDone(stage) || step.Before != DoneStages(pQuest))
+        return false;
+    Offer offer{quest, stage, speaker, who->second, kPatienceToAgree, m_talks + 1, step.Goals, true, 0, 0,
+                step.Before, step.Since, false, true, id};
+    offer.Again = offer.Kept = true;
+    offer.SyncToken = aToken;
+    offer.RecallUntil = now + 30000;
+    const Way* pWay = nullptr;
+    if (TellerOf(offer) != id || !IsThere(offer) || LeadsElsewhere(offer, pQuest) ||
+        Weigh(offer, pQuest, &pWay) != Verdict::Take || !pWay || pWay->Gains || SceneFirst(pQuest, stage))
+        return false;
+    ++m_talks;
+    Wait(std::move(offer));
+    spdlog::info("Mission recovered original offer, manual only, quest {:X} stage {} player {} tick {}", quest, stage, id, now);
+    return true;
 }
 
 void StepService::OnQuestStep(const NotifyQuestStep& acMessage) noexcept
@@ -1336,8 +1627,15 @@ void StepService::OnQuestStep(const NotifyQuestStep& acMessage) noexcept
                 anew(acOffer);
             return gone;
         });
-    if (step.Loaded || m_off || (acMessage.Far && !m_anywhere))
+    // What was said while this player followed through the door counts as heard. Whoever said it has to be here for them, as ever.
+    const bool away = acMessage.Far && (acMessage.Again || !IsArriving());
+    const bool kept = away && !m_anywhere && Keeps(quest, step.Round);
+    if (step.Loaded || m_off || (away && !m_anywhere && !kept))
+    {
+        if (away && !m_anywhere && !m_off && !step.Loaded && !acMessage.Again)
+            spdlog::info("Player {:X} took quest {:X} further too far away from here", acMessage.PlayerId, quest);
         return;
+    }
 
     // What somebody has said for a job that is over here says nothing about the next one. What they say now still counts for that if this
     // player has it already, because then one talk is enough for both. Whoever takes a job on now means the next one, but what the server
@@ -1355,36 +1653,42 @@ void StepService::OnQuestStep(const NotifyQuestStep& acMessage) noexcept
     if (!past)
         shared[name] = {over || !known ? step.Round : std::min(step.Round, job->second.Round), own};
 
-    spdlog::info("Player {:X} took quest {:X} further by {} stages, accepted {}, far {}", acMessage.PlayerId, quest, step.Since.size(), step.Accepted, acMessage.Far);
+    spdlog::info("Player {:X} took quest {:X} further by {} stages, accepted {}, far {}", acMessage.PlayerId, quest, step.Since.size(), step.Accepted, away);
     const uint32_t talk = ++m_talks;
     const uint32_t speaker = step.Speaker ? m_world.GetModSystem().GetGameId(step.Speaker) : 0;
     // Some talks come to a few steps before the quest is accepted.
     if (step.Accepted || std::any_of(step.Since.begin(), step.Since.end(), [&](uint16_t aStage) { const Step* pStep = FindStep(quest, aStage); return pStep && !pStep->Accepts; }))
     {
         m_theirs.insert(quest);
-        if (!m_anywhere)
+        if (!m_anywhere && !acMessage.Far)
             Wait({quest, 0, speaker, name, kPatienceToAccept, talk});
     }
     // Without a name of whoever spoke nobody can say whether they are there, or alive.
     const bool late = past && (acMessage.Again || !has);
-    if ((m_anywhere && !speaker) || (late && Runs(quest)))
+    if (((m_anywhere || kept) && !speaker) || (late && Runs(quest)))
         return;
     // Some jobs begin anew as soon as they are handed in. If the last one still waits here when a companion beside this player takes on the
     // next one, that one comes first. What the server tells once more later may have counted here already, so nothing waits for that.
-    const bool next = !acMessage.Far && has && std::any_of(m_offers.begin(), m_offers.end(), [&](const Offer& acOffer)
+    const bool next = !away && has && std::any_of(m_offers.begin(), m_offers.end(), [&](const Offer& acOffer)
     { return acOffer.Stage && acOffer.Quest == quest && !acOffer.Again && acOffer.Round < step.Round && IsFrom(acOffer, acMessage.PlayerId, name); });
     for (const uint16_t stage : step.Since)
     {
         const Step* pStep = FindStep(quest, stage);
         if (!pStep)
             continue;
-        Offer offer{quest, stage, speaker, name, pStep->Asks ? kPatienceToAgree : kPatience, talk, step.Goals, m_anywhere, 0, 0, step.Before, step.Since, false, acMessage.Far, acMessage.PlayerId, step.Round, next && pStep->Accepts && !pStep->Asks, late, acMessage.Again};
-        // Whoever asks what they have missed hears of some steps twice. Whoever tells of one has loaded an older save if it is another one now.
+        Offer offer{quest, stage, speaker, name, pStep->Asks ? kPatienceToAgree : kPatience, talk, step.Goals, m_anywhere || kept, 0, 0, step.Before, step.Since, false, away, acMessage.PlayerId, step.Round, next && pStep->Accepts && !pStep->Asks, late, acMessage.Again};
+        offer.OnTheWay = acMessage.Far && !away;
+        offer.Kept = kept;
+        if (kept && !acMessage.Again && !acMessage.Old && !late && !step.Accepted && !step.Late &&
+            !step.Round && step.Goals.empty() && step.Since.size() == 1 &&
+            Gardner::Missions::Reviewed(quest, stage))
+            offer.SyncToken = m_world.ctx().at<MissionService>().Token(acMessage.PlayerId);
+        // Whoever asks what they have missed hears of some steps twice, also of one that they were near enough for. Whoever tells of one has loaded an older save if it is another one now.
         const auto waits = std::find_if(m_offers.begin(), m_offers.end(), [&](const Offer& acOffer)
-        { return acOffer.Anywhere && acOffer.Quest == quest && acOffer.Stage == stage && IsFrom(acOffer, acMessage.PlayerId, name); });
+        { return (acOffer.Anywhere || kept) && acOffer.Quest == quest && acOffer.Stage == stage && IsFrom(acOffer, acMessage.PlayerId, name); });
         if (waits == m_offers.end())
             Wait(std::move(offer));
-        else if (waits->Speaker != speaker || waits->Goals != step.Goals || waits->Before != step.Before || waits->Since != step.Since)
+        else if ((waits->Kept && !kept) || waits->Speaker != speaker || waits->Goals != step.Goals || waits->Before != step.Before || waits->Since != step.Since)
         {
             anew(*waits);
             *waits = std::move(offer);

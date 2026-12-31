@@ -33,7 +33,7 @@ struct CharacterSpawnRequest final : ServerMessage
                InventoryContent == acRhs.InventoryContent && FactionsContent == acRhs.FactionsContent &&
                ActionsToReplay == acRhs.ActionsToReplay && FaceTints == acRhs.FaceTints && PlayerId == acRhs.PlayerId &&
                OwnershipEpoch == acRhs.OwnershipEpoch && IsDead == acRhs.IsDead && DiedInSession == acRhs.DiedInSession && IsPlayer == acRhs.IsPlayer && IsWeaponDrawn == acRhs.IsWeaponDrawn &&
-               IsPlayerSummon == acRhs.IsPlayerSummon && StandIn == acRhs.StandIn && StandsFor == acRhs.StandsFor && Beside == acRhs.Beside && RiderId == acRhs.RiderId && LeveledNpcPickId == acRhs.LeveledNpcPickId && MadeFrom == acRhs.MadeFrom && GetOpcode() == acRhs.GetOpcode();
+               IsPlayerSummon == acRhs.IsPlayerSummon && IsDragon == acRhs.IsDragon && StandIn == acRhs.StandIn && StandsFor == acRhs.StandsFor && Beside == acRhs.Beside && RiderId == acRhs.RiderId && LeveledNpcPickId == acRhs.LeveledNpcPickId && MadeFrom == acRhs.MadeFrom && GetOpcode() == acRhs.GetOpcode();
     }
 
     uint32_t ServerId{};
@@ -58,6 +58,7 @@ struct CharacterSpawnRequest final : ServerMessage
     bool IsPlayer{};
     bool IsWeaponDrawn{};
     bool IsPlayerSummon{};
+    bool IsDragon{}; // announced from much further away than anybody else
     // The horse under a player of another party. It is only shown, and belongs to a world the receiver is not in.
     bool StandIn{};
     // The receiver's own NPC. Theirs is somewhere else in their save, so they see this one as a stand-in.

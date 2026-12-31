@@ -1,4 +1,4 @@
-# Build Gardner CD v2.6.2 on Windows
+# Build Gardner CD v2.10.0 on Windows
 
 Use a short local checkout path without spaces, such as `C:\src\gardner`. Some native dependency tools have trouble with spaces. Use **Code → HTTPS** on the repository page, then run `git clone` with that address. Open a **Developer PowerShell for VS 2022** in the clone.
 
@@ -37,6 +37,7 @@ Look for `SkyrimTogether.exe`, `EarlyLoad.dll`, `TPProcess.exe`, `libcef.dll`, `
 ## Faster checks and other targets
 
 - For the native unit suite alone, configure as above, then run `xmake build -y TPTests` and `xmake run TPTests`.
+- To rerun the mission packet tests after building, run `.\build\windows\x64\release\TPTests.exe "[gardner.mission.wire]"`. For an in-game check, use the [two-player test](PLAYING.md#check-mission-sync-with-two-players).
 - To use less memory, lower the job count to `-j 2`.
 - The xmake default `--skyrim_version=latest` targets 1.7.104. The 1.7.104 launcher requires a separately provisioned player kit. Use the explicit 1.6.1170 command for the local host instructions.
 - A passing unit suite checks the code it exercises. Verify actual gameplay, session joins and save isolation separately before using valued characters.
